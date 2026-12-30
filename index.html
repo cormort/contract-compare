@@ -34,6 +34,7 @@ h2 small{font-weight:400;color:var(--mute);font-size:14px}
 del{background:var(--delword);text-decoration:none;border-radius:2px}ins{background:var(--insword);text-decoration:none;border-radius:2px}
 .n{padding:2px 12px 6px 120px;font-size:14px;color:var(--mute);background:var(--soft)}
 .n b{font-weight:600;color:var(--fg)}
+.j{margin:2px 0}.n .bad{color:var(--del)}.n .good{color:var(--ins)}
 .fold{display:block;width:100%;border:0;border-radius:0;background:var(--foldbg);color:var(--accent);text-align:left;font-size:14px;padding:4px 12px}
 .uni .row{grid-template-columns:minmax(0,1fr)}.uni .c+.c{border-left:0}.uni .empty,.uni .same .c:first-child{display:none}
 .scroll{overflow-x:auto;margin-top:12px}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;font-weight:400;white-space:nowrap}
@@ -137,8 +138,11 @@ function diffRow(r){
   d.append(r.status=='新增'?cell('empty'):cell(same?'':'minus',r.la,parts('a')),r.status=='刪除'?cell('empty'):cell(same?'':'plus',r.lb,parts('b')));
   f.append(d);
   if(r.notes.length||r.status=='填空'||r.status=='移動'){const n=el('div','n');n.append(el('b',null,r.status),r.notes.length?'　'+r.notes.join('；'):'');f.append(n)}
+  if(r.judge&&r.judge.length){const n=el('div','n');for(const [e,why] of r.judge){const p=el('p','j');p.append(el('b',{不利:'bad',有利:'good'}[e]||'',e=='注意'?'請注意':'可能'+e),'　'+why);n.append(p)}f.append(n)}
   return f;
 }
+// 一段裡有利、不利都有時，兩邊都計入
+const judged=(list,e)=>list.filter(r=>(r.judge||[]).some(j=>j[0]==e)).length;
 function fold(list,text,render){
   const b=el('button','fold',text);b.onclick=()=>{const f=document.createDocumentFragment();f.append(...list.map(render));b.replaceWith(f)};return b;
 }
@@ -174,14 +178,14 @@ function drawSec(){
 const SAME=['相同','移動'];
 const riskRows=(k,ss)=>k.rows.map(i=>rows[i]).filter(r=>ss.includes(r.status));
 function drawRisk(){
-  const out=[el('p','none','依條名與關鍵字挑出，可能漏列或多列；是否不利請看原文判斷。')],t=el('table'),head=el('tr');
-  head.append(...['類別','修改','填空','新增','刪除','相同','結果'].map(x=>{const h=el('th',null,x);h.scope='col';return h}));t.append(head);
+  const out=[el('p','none','依條名與關鍵字挑出，可能漏列或多列。「可能不利／有利」是依履約爭議用語字典、以廠商角度標示，沒有標示不代表沒有風險，請看原文判斷。')],t=el('table'),head=el('tr');
+  head.append(...['類別','修改','填空','新增','刪除','相同','可能不利','可能有利','結果'].map(x=>{const h=el('th',null,x);h.scope='col';return h}));t.append(head);
   const wrap=el('div','scroll');wrap.append(t);out.push(wrap);
   risk.forEach((k,n)=>{
     const cnt=s=>riskRows(k,s).length,changed=riskRows(k,['修改','填空','新增']),gone=riskRows(k,['刪除']),same=riskRows(k,SAME);
     const state=!k.b?'合約找不到這類條款':changed.length||gone.length?'與範本不同':'與範本相同';
     const tr=el('tr'),a=el('a',null,k.name),th=el('th');a.href='#risk'+n;th.scope='row';th.append(a);
-    tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td',null,cnt(s))),el('td',k.b?'':'warn',state));t.append(tr);
+    tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td',null,cnt(s))),...['不利','有利'].map(e=>el('td',null,judged(k.rows.map(i=>rows[i]),e))),el('td',k.b?'':'warn',state));t.append(tr);
     const h=el('h2',null,k.name+' ');h.id='risk'+n;h.append(el('small',null,state));
     const box=el('div','file');
     // 每段前標出所在的條；同一條連續時只標一次
@@ -197,8 +201,8 @@ function drawRisk(){
 function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():drawPara()))}
 function exportCsv(){
   const c=s=>{s=String(s);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明'],R=mode=='risk';
-  const t=R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...visible().map(line)];
+  const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷'],R=mode=='risk';
+  const t=R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...visible().map(line)];
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
   a.download=$('b').selectedOptions[0].textContent+(R?'_風險條款.csv':'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }

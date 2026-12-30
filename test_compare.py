@@ -3,7 +3,7 @@ import collections
 import io
 import zipfile
 
-from compare import ROOT, best_template, compare, load, parse, report, sections, to_text
+from compare import ROOT, best_template, compare, judge, load, load_disputes, norm, parse, party_map, report, sections, squash, to_text
 from docx_text import chinese, docx_text
 
 T = ROOT / "templates"
@@ -102,6 +102,32 @@ assert [x["status"] for x in got["保密與個資"]] == ["刪除"] and got["保�
 # 自擬合約：條名就能看出類別的條文要抓到；沒寫的類別要是 0 段
 tags = {k["name"]: k["b"] for k in report(A, parse(own))["risks"]}
 assert {k for k, v in tags.items() if not v} == {"責任上限與損害賠償", "智慧財產權", "轉包分包"}, tags
+
+# 用語字典：改動對廠商不利的要標不利、反過來要標有利；只是換寫法的不可標
+CASES = [
+    ('逾期違約金，以日為單位，按逾期日數，每日依契約價金總額1‰計算逾期違約金。', '逾期違約金，以日為單位，按逾期日數，每日依契約價金總額5‰計算逾期違約金。', '不利'),
+    ('逾期違約金之總額，以契約價金總額之20%為上限。', '逾期違約金之總額，不設上限。', '不利'),
+    ('損害賠償金額上限為契約價金總額。但因故意或重大過失所致者，不在此限。', '損害賠償金額上限為契約價金總額之3倍。但因故意或重大過失所致者，不在此限。', '不利'),
+    ('廠商所負賠償責任，不包括機關之所失利益。', '廠商所負賠償責任，包括機關之所失利益。', '不利'),
+    ('機關於接到廠商提出請款單據後15工作天內付款。', '機關於接到廠商提出請款單據後60工作天內付款。', '不利'),
+    ('契約因政策變更而終止者，機關應補償廠商因此所生之損失。', '契約因政策變更而終止者，機關不補償廠商因此所生之損失。', '不利'),
+    ('廠商履約所完成之著作，其著作財產權歸廠商所有，並授權機關利用。', '廠商履約所完成之著作，其著作財產權於完成時即讓與機關，廠商不得自行利用。', '不利'),
+    ('廠商應於接獲機關通知後，自費予以修正或重做。', '廠商應於收到機關通知後，自費予以修正或重做。', '無'),
+    ('逾期違約金之總額，以契約價金總額之20%為上限。', '逾期違約金之總額，以契約價金總額之百分之二十為上限。', '無'),
+    ('廠商不得將契約轉包。廠商違反者，機關得終止契約。', '乙方不得將合約轉包。乙方違反者，甲方得終止合約。', '無'),
+    ('依第5條第1款辦理付款。', '依第6條第1款辦理付款（原第5條移列第6條，內容未變）。', '無'),
+    ('廠商及其人員對於履約所知悉之機密，應予保密。', '對於履約所知悉之機密，廠商及其人員應予保密。', '無'),
+    ('廠商應提出服務報告、檢測紀錄及相關文件。', '廠商應提出：服務報告、檢測紀錄，及相關文件。', '無'),
+]
+say = lambda a, b: {j[0] for j in judge(*(party_map("")(squash(norm(x))) for x in (a, b)))}
+for a, b, want in CASES:
+    assert say(a, b) == ({want} if want != "無" else set()), (a, b, say(a, b))
+    assert say(b, a) == ({"有利"} if want != "無" else set()), (b, a, say(b, a))
+try:
+    load_disputes("不設上限=不好 | 說明")
+    raise SystemExit("字典格式錯誤沒有被擋下")
+except ValueError:
+    pass
 
 # Word 讀取：追蹤修訂（刪除的拿掉、插入的留著）、自動編號、獨立一格的勾選框
 P = lambda x, lvl=None: "<w:p>" + (f'<w:pPr><w:numPr><w:ilvl w:val="{lvl}"/><w:numId w:val="1"/></w:numPr></w:pPr>' if lvl is not None else "") + x + "</w:p>"

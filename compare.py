@@ -390,6 +390,80 @@ def risks(A, B_, rows):
     return out
 
 
+def _phrase(w):
+    return "[^,。;:、]{0,15}?".join(re.escape(norm(x)) for x in w.split("…"))
+
+
+def load_disputes(text):
+    """履約爭議用語字典（格式見 disputes.txt）→ (用語規則, 數字規則)。寫錯格式就直接報錯，免得規則默默失效。"""
+    words, nums = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"(?:數字變大\s+(\S+?):)?(.+?)=\s*(不利|有利|注意)\s*\|\s*(\S.*)", line)
+        if not m:
+            raise ValueError(f"disputes.txt 第 {n} 行格式不對：{line}")
+        terms = [w.strip() for w in m[2].split(",") if w.strip()]
+        if m[1]:
+            nums.append((m[1], re.compile("|".join(map(_phrase, terms))), m[3], m[4]))
+        else:
+            words += [(w, re.compile(_phrase(w)), m[3], m[4]) for w in terms]
+    return sorted(words, key=lambda w: -len(w[0].replace("…", ""))), nums
+
+
+DISPUTES = load_disputes((ROOT / "disputes.txt").read_text("utf-8"))
+OPPOSITE = {"不利": "有利", "有利": "不利", "注意": "注意"}
+
+
+def _hits(s):
+    """→ {(影響, 提醒): 條文裡實際的字}。長的先比，比過的字遮掉。"""
+    out = {}
+    for _, pat, effect, tip in DISPUTES[0]:
+        for m in pat.finditer(s):
+            out.setdefault((effect, tip), m[0])
+        s = pat.sub(lambda m: "\1" * len(m[0]), s)
+    return out
+
+
+def _cn(s):
+    """國字數字（百以內）→ int。"""
+    if s.isdigit():
+        return int(s)
+    total, d = 0, 0
+    for c in s:
+        if c in "十百":
+            total += (d or 1) * (10 if c == "十" else 100)
+            d = 0
+        else:
+            d = "零一二三四五六七八九".index(c)
+    return total + d
+
+
+def _amounts(s):
+    """→ [(數值, 單位)]；百分之二十與 20% 視為相同。"""
+    n = "[零一二三四五六七八九十百]+"
+    s = re.sub(rf"([百千])分之({n}|\d+(?:\.\d+)?)", lambda m: (m[2] if "." in m[2] else str(_cn(m[2]))) + "%‰"[m[1] == "千"], s)
+    s = re.sub(rf"({n})(?=個?(?:倍|日|天|工作天|月))", lambda m: str(_cn(m[1])), s)
+    return [(float(x), u) for x, u in re.findall(r"(\d+(?:\.\d+)?)(?:個?(?:工作|日曆)?)([‰%倍日天月])", s)]
+
+
+def judge(a, b):
+    """依字典判斷改動對廠商的影響。a、b 為比對字串（沒有就是空字串）→ [[影響, 說明]]。"""
+    a, b = a.replace(B, ""), b.replace(B, "")
+    ha, hb = _hits(a), _hits(b)
+    out = [[k[0], f"多了「{w}」：{k[1]}"] for k, w in hb.items() if k not in ha]
+    out += [[OPPOSITE[k[0]], f"少了「{w}」（{k[1]}）"] for k, w in ha.items() if k not in hb]
+    for units, pat, effect, tip in DISPUTES[1]:
+        if pat.search(a) and pat.search(b):
+            x, y = ([n for n in _amounts(s) if n[1] in units] for s in (a, b))
+            if len(x) == len(y) and [n[1] for n in x] == [n[1] for n in y]:
+                for (p, u), (q, _) in zip(x, y):
+                    if p != q:
+                        out.append([effect if q > p else OPPOSITE[effect], f"{p:g}{u} → {q:g}{u}：{tip if q > p else '與「' + tip + '」相反'}"])
+    return out
+
+
 def best_template(con, templates):
     """templates: {檔名: 段落}。→ (檔名, 相似度)；跟哪份都不像時，分數沒有意義，用勞務採購最新版。"""
     score, name = max((similarity(p, con), n) for n, p in templates.items())
@@ -399,5 +473,9 @@ def best_template(con, templates):
 
 
 def report(a, b):
-    rows = compare(a, b)
-    return {"score": similarity(a, b), "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows)}
+    rows, score = compare(a, b), similarity(a, b)
+    for r in rows:
+        # 整份差很多時，範本條文幾乎都「刪除」，逐段判斷沒有意義，只看合約自己的條文
+        if r["status"] in ("修改", "填空", "新增") or r["status"] == "刪除" and score >= 0.4:
+            r["judge"] = judge(a[r["i"]]["m"] if r["i"] is not None else "", b[r["j"]]["m"] if r["j"] is not None else "")
+    return {"score": score, "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows)}
