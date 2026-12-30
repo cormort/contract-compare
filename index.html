@@ -307,7 +307,7 @@ button.danger:hover{background:var(--delbg);border-color:var(--del);color:var(--
 .chip[data-k="刪除"] .dot{background:var(--del)}
 .chip[data-k="移動"] .dot{background:#6b7280}
 .chip[data-k="填空"] .dot{background:var(--warn)}
-.chip[data-k="判決提醒"] .dot{background:var(--del)}
+.chip[data-k="可能不利"] .dot,.chip[data-k="判決提醒"] .dot{background:var(--del)}
 .chip.on{
   border-color:var(--accent);
   background:var(--accent-soft);
@@ -710,7 +710,7 @@ body.drag::after{
 const $=id=>document.getElementById(id), KINDS=['修改','新增','刪除','移動','填空'];
 const MODES=[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒'],['check','履約檢核表'],['agency','機關重點']];
 const KEEP=['risk','case','check','agency']; // 換合約時保留的檢視
-let base='', rows=[], secs=[], risk=[], cases=[], agency=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','判決提醒']), seq=0;
+let base='', rows=[], secs=[], risk=[], cases=[], agency=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','可能不利','判決提醒']), seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const hint=(t)=>$('hint').textContent=t;
 // 本機版（app.py）走 HTTP；放在靜態網站上時改由 worker.js 在瀏覽器裡處理
@@ -808,10 +808,10 @@ function bar(){
   if(mode=='para'){
     const prevQ=$('q')?$('q').value:'';
     const filters=el('div','bar-filters');
-    for(const k of [...KINDS,'判決提醒']){
+    for(const k of [...KINDS,...Object.keys(FLAGS)]){
       const on=show.has(k), l=el('label','chip'+(on?' on':''));l.dataset.k=k;
       const c=el('input');c.type='checkbox';c.checked=on;
-      const num=rows.filter(r=>k=='判決提醒'?warned(r):r.status==k).length;
+      const num=rows.filter(r=>FLAGS[k]?FLAGS[k](r):r.status==k).length;
       c.onchange=()=>{c.checked?show.add(k):show.delete(k);l.classList.toggle('on',c.checked);draw()};
       l.append(c,el('span','dot'),k,el('span','num',String(num)));
       filters.append(l);
@@ -835,7 +835,9 @@ function bar(){
 }
 const query=()=>$('q')?$('q').value.trim().toLowerCase():'';
 const warned=r=>!!(r.cases&&r.cases.length);
-const hit=(r,q)=>(show.has(r.status)||show.has('判決提醒')&&warned(r))&&(!q||`${r.sec}\n${r.a}\n${r.b}\n${r.notes.join(' ')}\n${(r.judge||[]).map(j=>j.join(' ')).join(' ')}\n${(r.cases||[]).map(i=>cases[i].reason).join(' ')}`.toLowerCase().includes(q));
+// 不論類型都要能單獨顯示的標示：填空預設不顯示，但填入的內容可能對廠商不利
+const FLAGS={可能不利:r=>(r.judge||[]).some(j=>j[0]=='不利'),判決提醒:warned};
+const hit=(r,q)=>(show.has(r.status)||Object.keys(FLAGS).some(k=>show.has(k)&&FLAGS[k](r)))&&(!q||`${r.sec}\n${r.a}\n${r.b}\n${r.notes.join(' ')}\n${(r.judge||[]).map(j=>j.join(' ')).join(' ')}\n${(r.cases||[]).map(i=>cases[i].reason).join(' ')}`.toLowerCase().includes(q));
 const visible=()=>rows.filter(r=>hit(r,query()));
 function cell(kind,label,parts){
   const c=el('div','c '+kind);if(kind=='empty')return c;
