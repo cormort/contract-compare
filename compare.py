@@ -559,17 +559,19 @@ def judge(a, b):
 
 
 def load_cases(text):
-    """判決提醒（格式見 cases.txt）→ [{reason, tip, refs: [[簡稱, 裁判書 ID]], pat}]。"""
+    """判決提醒（格式見 cases.txt）→ [{reason, tip, refs: [[簡稱, 裁判書 ID]], checks: [[前|中, 事項]], pat}]。"""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        m = re.fullmatch(r"(.+?)=([^|]+)\|([^|]+)\|([^|]+)", line)
+        m = re.fullmatch(r"(.+?)=([^|]+)\|([^|]+)\|([^|]+)\|([^|]+)", line)
         refs = [x.strip().split("@") for x in m[4].split(";")] if m else []
         terms = [w.strip() for w in m[1].split(",") if w.strip()] if m else []
-        if not terms or not refs or any(len(x) != 2 or not CASE_ID_RE.fullmatch(x[1]) for x in refs):
+        checks = [x.strip().split(":", 1) for x in m[5].split(";")] if m else []
+        if (not terms or not refs or any(len(x) != 2 or not CASE_ID_RE.fullmatch(x[1]) for x in refs)
+                or any(len(x) != 2 or x[0] not in ("前", "中") or not x[1] for x in checks)):
             raise ValueError(f"cases.txt 第 {n} 行格式不對：{line}")
-        out.append({"reason": m[2].strip(), "tip": m[3].strip(), "refs": refs,
+        out.append({"reason": m[2].strip(), "tip": m[3].strip(), "refs": refs, "checks": checks,
                     "pat": re.compile("|".join(map(_phrase, terms)))})
     return out
 
@@ -597,4 +599,4 @@ def report(a, b):
         if r["status"] in ("修改", "填空", "新增") or r["status"] == "刪除" and score >= 0.4:
             r["judge"] = judge(a[r["i"]]["m"] if r["i"] is not None else "", b[r["j"]]["m"] if r["j"] is not None else "")
     return {"score": score, "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows),
-            "cases": [{k: c[k] for k in ("reason", "tip", "refs")} for c in CASES]}
+            "cases": [{k: c[k] for k in ("reason", "tip", "refs", "checks")} for c in CASES]}

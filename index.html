@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>合約比較</title>
+<title>政府採購契約檢視</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1c2024;--mute:#5f6872;--line:#d9dde1;--soft:#f3f5f6;--accent:#0b5c6b;
 --del:#b3261e;--delbg:#ffebe9;--delword:#ffb8b0;--ins:#0f6b3a;--insbg:#e6f8ec;--insword:#a5e6bb;--foldbg:#e8f3f6}
@@ -18,7 +18,7 @@ select,button,input[type=search]{font:inherit;color:inherit;background:var(--bg)
 button{width:auto;cursor:pointer}button:hover{border-color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#hint,#about{font-size:14px;color:var(--mute);margin:0}
+#sub,#hint,#about{font-size:14px;color:var(--mute);margin:0}
 #bar{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 24px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;z-index:1}
 #bar input[type=search]{width:200px}
 main{padding:0 24px 60px}
@@ -41,13 +41,16 @@ del{background:var(--delword);text-decoration:none;border-radius:2px}ins{backgro
 tr:first-child th{background:var(--soft);font-size:14px;color:var(--mute)}td{font-variant-numeric:tabular-nums}.warn{color:var(--del);font-weight:600}a{color:var(--accent)}
 .sec{padding:6px 12px;font-size:14px;color:var(--mute);background:var(--soft);border-bottom:1px solid var(--line)}h2[id]{scroll-margin-top:72px}
 .miss{margin:20px 0 0;padding:0 0 0 20px}
+.todo{padding:10px 12px;border-bottom:1px solid var(--line)}.todo:last-child{border-bottom:0}.todo label{display:flex;gap:8px;align-items:baseline}.todo .why{margin:2px 0 6px 24px;font-size:14px;color:var(--mute)}
+.todo textarea{display:block;width:calc(100% - 24px);margin:0 0 6px 24px;font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;resize:vertical;field-sizing:content}
 .none{color:var(--mute)}
 body.drag{outline:3px dashed var(--accent);outline-offset:-8px}
 @media(max-width:700px){.row{grid-template-columns:minmax(0,1fr)}.c+.c{border-left:0}.empty,.same .c:first-child{display:none}.n{padding-left:12px}header,#bar,main{padding-left:16px;padding-right:16px}}
 @media print{header .pick,#bar{display:none}.row{break-inside:avoid}*{print-color-adjust:exact}}
 </style>
 <header>
-  <h1>合約比較</h1>
+  <h1>政府採購契約檢視</h1>
+  <p id="sub">投標、簽約前找出和工程會範本的差異與風險；履約時查條文、判決，逐項檢核。</p>
   <a href="judgments.html">政府採購判決整理</a>
   <div class="pick">
     <label class="f">合約<select id="b"></select></label>
@@ -55,12 +58,13 @@ body.drag{outline:3px dashed var(--accent);outline-offset:-8px}
     <button id="add">加入合約…</button><button id="del" hidden>移除這份合約</button><input type="file" id="file" accept=".docx,.doc,.odt" multiple hidden>
   </div>
   <p id="hint" role="status"></p>
-  <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。用共用電腦時，看完請按「移除這份合約」。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
+  <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
 </header>
 <div id="bar" hidden></div>
 <main id="out"></main>
 <script>
 const $=id=>document.getElementById(id), KINDS=['修改','新增','刪除','移動','填空'];
+const KEEP=['risk','case','check']; // 換合約時保留的檢視
 let base='', rows=[], secs=[], risk=[], cases=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','判決提醒']), seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const hint=(t)=>$('hint').textContent=t;
@@ -106,8 +110,8 @@ async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
-    rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];low=r.score<.4;if(mode!='risk'&&mode!='case')mode=low?'sec':'para';
-    hint(msg+(low?(mode=='risk'||mode=='case'?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
+    rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
+    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
 function pick(label,opts,val,fn){const s=el('select');s.setAttribute('aria-label',label);s.style.width='auto';
@@ -123,7 +127,7 @@ function bar(){
   const kinds=[...KINDS,'判決提醒'].map(k=>{const l=el('label'),c=el('input');c.type='checkbox';c.checked=show.has(k);
     c.onchange=()=>{c.checked?show.add(k):show.delete(k);draw()};l.append(c,` ${k} ${rows.filter(r=>k=='判決提醒'?warned(r):r.status==k).length}`);return l});
   $('bar').replaceChildren(
-    pick('比對方式',[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒']],mode,v=>{mode=v;bar();draw()}),
+    pick('比對方式',[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒'],['check','履約檢核表']],mode,v=>{mode=v;bar();draw()}),
     pick('版面',[['','並排'],['1','單欄']],uni?'1':'',v=>{uni=!!v;draw()}),
     ...(mode=='para'?[...kinds,q,csv]:mode=='sec'?[]:[csv]),pr);
   $('bar').hidden=false;
@@ -145,7 +149,7 @@ function diffRow(r){
   f.append(d);
   if(r.notes.length||r.status=='填空'||r.status=='移動'){const n=el('div','n');n.append(el('b',null,r.status),r.notes.length?'　'+r.notes.join('；'):'');f.append(n)}
   if(r.judge&&r.judge.length){const n=el('div','n');for(const [e,why] of r.judge){const p=el('p','j');p.append(el('b',{不利:'bad',有利:'good'}[e]||'',e=='注意'?'請注意':'可能'+e),'　'+why);n.append(p)}f.append(n)}
-  if(warned(r)&&mode!='case'){const n=el('div','n');for(const i of r.cases){const p=el('p','j');p.append(el('b',null,'判決提醒'),`　${cases[i].reason}：${cases[i].tip} `,refs(cases[i]));n.append(p)}f.append(n)}
+  if(warned(r)&&mode!='case'&&mode!='check'){const n=el('div','n');for(const i of r.cases){const p=el('p','j');p.append(el('b',null,'判決提醒'),`　${cases[i].reason}：${cases[i].tip} `,refs(cases[i]));n.append(p)}f.append(n)}
   return f;
 }
 function refs(c){
@@ -163,6 +167,37 @@ function drawCase(){
   });
   if(no.length){out.push(el('h2',null,`合約裡沒找到相關條文的敗訴原因（${no.length}）`));const u=el('ul','miss');
     u.append(...no.map(c=>{const l=el('li',null,`${c.reason}：${c.tip} `);l.append(refs(c));return l}));out.push(u)}
+  return out;
+}
+// 履約檢核表：合約有相關條文才列出事項；勾選與備註只存在這個瀏覽器，一份合約一筆 {事項: [完成, 備註]}
+const checkKey=doc=>'contract-compare:check:'+doc;
+function saved(){try{return JSON.parse(localStorage.getItem(checkKey($('b').value)))||{}}catch(e){return {}}}
+function save(text,done,note){const s=saved();if(done||note)s[text]=[done,note];else delete s[text];
+  try{localStorage.setItem(checkKey($('b').value),JSON.stringify(s))}catch(e){hint('檢核紀錄存不進瀏覽器，請先匯出 CSV 保留。')}}
+// → [[階段, [{text, done, note, c, list}]]]；事項改寫或條文刪掉後，留過紀錄的仍列在最後，不讓備註消失
+function todos(){
+  const s=saved(),used=new Set(),of=k=>cases.flatMap((c,i)=>{const list=rows.filter(r=>(r.cases||[]).includes(i));
+    return list.length?c.checks.filter(x=>x[0]==k).map(([,text])=>{used.add(text);const [done,note]=s[text]||[false,''];return {text,done,note,c,list}}):[]});
+  const g=[['投標、簽約前',of('前')],['履約中',of('中')]];
+  const old=Object.keys(s).filter(t=>!used.has(t)).map(text=>({text,done:s[text][0],note:s[text][1]}));
+  return old.length?[...g,['先前的紀錄（目前的合約沒有對應條文）',old]]:g;
+}
+function drawCheck(){
+  const p=el('p','none','依合約現有的條文，列出判決裡廠商吃虧或站得住腳的關鍵。勾選與備註只存在這個瀏覽器，清除瀏覽資料會不見，重要內容請匯出 CSV。不提醒期限，也不是完整的履約義務清單。'),out=[p];
+  for(const [name,items] of todos()){
+    const h=el('h2',null,name+' '),n=el('small'),box=el('div','file'),count=()=>n.textContent=`完成 ${items.filter(x=>x.done).length}／${items.length}`;
+    count();h.append(n);
+    for(const x of items){
+      const d=el('div','todo'),l=el('label'),c=el('input'),t=el('textarea');c.type='checkbox';c.checked=x.done;l.append(c,el('span',null,x.text));
+      t.rows=1;t.placeholder='備註，例如公文文號、日期、負責人';t.setAttribute('aria-label','備註：'+x.text);t.value=x.note;
+      c.onchange=()=>{x.done=c.checked;save(x.text,x.done,x.note);count()};t.oninput=()=>{x.note=t.value;save(x.text,x.done,x.note)};
+      d.append(l);
+      if(x.c){const w=el('p','why',`避免「${x.c.reason}」 `);w.append(refs(x.c));d.append(w)}
+      d.append(t);if(x.c)d.append(fold([x.list],`⋯ 看合約相關條文 ${x.list.length} 段`,bySec));box.append(d);
+    }
+    if(!items.length)box.append(el('p','todo','合約裡沒找到相關條文。'));
+    out.push(h,box);
+  }
   return out;
 }
 // 每段前標出所在的條；同一條連續時只標一次
@@ -226,13 +261,13 @@ function drawRisk(){
   });
   return out;
 }
-function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():mode=='case'?drawCase():drawPara()))}
+function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():mode=='case'?drawCase():mode=='check'?drawCheck():drawPara()))}
 function exportCsv(){
   const c=s=>{s=String(s);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；'),(r.cases||[]).map(i=>`${cases[i].reason}（${cases[i].refs.map(x=>x[0]).join('、')}）`).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷','判決提醒'],R=mode=='risk';
-  const t=R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
+  const t=mode=='check'?[['階段','完成','檢核事項','備註','要避免的情形','合約條文','參考判決'],...todos().flatMap(([k,xs])=>xs.map(x=>[k,x.done?'是':'',x.text,x.note,x.c?x.c.reason:'',x.c?x.list.map(r=>`${r.sec} ${r.lb}`).join('；'):'',x.c?x.c.refs.map(y=>y[0]).join('、'):'']))]:R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
-  a.download=($('b').selectedOptions[0]?.textContent||'contract')+({risk:'_風險條款.csv',case:'_判決提醒.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  a.download=($('b').selectedOptions[0]?.textContent||'contract')+({risk:'_風險條款.csv',case:'_判決提醒.csv',check:'_履約檢核表.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 async function upload(files){
   let last,err=[];
@@ -242,8 +277,8 @@ async function upload(files){
   if(err.length)hint(err.join('　'));
 }
 if(WEB){$('about').hidden=false;$('file').accept='.docx';hint('正在載入比對程式與範本，第一次約需十幾秒…')}
-$('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(`從這個瀏覽器移除「${n}」？你電腦裡的原始檔不受影響。`))return;
-  try{await api('/api/remove?name='+encodeURIComponent(n));await refresh()}catch(e){hint(e.message)}};
+$('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(`從這個瀏覽器移除「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`))return;
+  try{await api('/api/remove?name='+encodeURIComponent(n));localStorage.removeItem(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
 $('add').onclick=()=>$('file').click();
 $('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};
 $('b').onchange=suggest;$('a').onchange=()=>{localStorage.setItem('base',$('a').value);suggest()};

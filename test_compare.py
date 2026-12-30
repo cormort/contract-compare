@@ -164,7 +164,12 @@ assert len(names) == len(J) and {d["result"] for d in J} == {"廠商勝訴", "�
 for c in same["cases"]:
     for name, i in c["refs"]:
         assert names[i]["name"] == name and "敗訴" in names[i]["result"], (name, i)
-for bad in ("詞=原因 | 提醒", "詞=原因 | 提醒 | 沒有編號", "詞=原因 | 提醒 | 名稱@https://example.com", ",=原因 | 提醒 | 案@TPHV,113,重上,4,20260429,1"):
+todo = [x for c in same["cases"] for x in c["checks"]]
+assert {k for k, _ in todo} == {"前", "中"} and len({t for _, t in todo}) == len(todo), "檢核事項不可重複，網頁用文字當鍵"
+REF = " | 名稱@TPHV,113,重上,4,20260429,1"
+assert load_cases("詞=原因 | 提醒" + REF + " | 前:甲; 中:乙")[0]["checks"] == [["前", "甲"], ["中", "乙"]]
+for bad in ("詞=原因 | 提醒", "詞=原因 | 提醒" + REF, "詞=原因 | 提醒 | 沒有編號 | 前:甲", "詞=原因 | 提醒 | 名稱@https://example.com | 前:甲",
+            ",=原因 | 提醒" + REF + " | 前:甲", "詞=原因 | 提醒" + REF + " | 後:甲", "詞=原因 | 提醒" + REF + " | :甲"):
     try:
         load_cases(bad)
     except ValueError:
