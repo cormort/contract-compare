@@ -3,7 +3,9 @@ import collections
 import io
 import zipfile
 
-from compare import ROOT, best_template, compare, judge, load, load_disputes, norm, parse, party_map, report, sections, squash, to_text
+import json
+
+from compare import ROOT, best_template, compare, judge, load, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
 from docx_text import chinese, docx_text
 
 T = ROOT / "templates"
@@ -128,6 +130,28 @@ try:
     raise SystemExit("字典格式錯誤沒有被擋下")
 except ValueError:
     pass
+
+# 判決提醒：與範本相同的條文也要標；合約已刪掉的條文不標；資料格式錯要擋下
+same = report(A, A)
+assert all(r["status"] == "相同" for r in same["rows"])
+got = {same["cases"][i]["reason"]: r["b"] for r in same["rows"] for i in r["cases"]}
+assert "應繼續履約" in got["有爭議就自行停止履約"] or "因爭議而暫停" in got["有爭議就自行停止履約"]
+assert "審查" in got["以為機關看過就沒責任"] and "偽造或變造" in got["文件不實被停權"]
+assert sum(bool(r["cases"]) for r in same["rows"]) < 45, "提醒太多等於沒提醒"
+cut = report(A, [p for p in A if "不因機關" not in p["key"]])
+assert "以為機關看過就沒責任" not in {cut["cases"][i]["reason"] for r in cut["rows"] for i in r.get("cases", [])}
+J = json.loads((ROOT / "judgments.json").read_text("utf-8"))  # 判決整理頁的資料；提醒引用的判決都要在裡面，且確實是廠商輸
+names = {d["id"]: d for d in J}
+assert len(names) == len(J) and {d["result"] for d in J} == {"廠商勝訴", "一部勝訴", "廠商敗訴", "大部分敗訴"}
+for c in same["cases"]:
+    for name, i in c["refs"]:
+        assert names[i]["name"] == name and "敗訴" in names[i]["result"], (name, i)
+for bad in ("詞=原因 | 提醒", "詞=原因 | 提醒 | 沒有編號", "詞=原因 | 提醒 | 名稱@https://example.com"):
+    try:
+        load_cases(bad)
+    except ValueError:
+        continue
+    raise SystemExit("判決資料格式錯誤沒有被擋下")
 
 # Word 讀取：追蹤修訂（刪除的拿掉、插入的留著）、自動編號、獨立一格的勾選框
 P = lambda x, lvl=None: "<w:p>" + (f'<w:pPr><w:numPr><w:ilvl w:val="{lvl}"/><w:numId w:val="1"/></w:numPr></w:pPr>' if lvl is not None else "") + x + "</w:p>"

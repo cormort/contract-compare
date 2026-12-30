@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>政府採購判決整理</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c2024;--mute:#5f6872;--line:#d9dde1;--soft:#f3f5f6;--accent:#0b5c6b;--del:#b3261e;--ins:#0f6b3a}
+@media(prefers-color-scheme:dark){:root{--bg:#15181a;--fg:#e6e8ea;--mute:#a0a8b0;--line:#353b40;--soft:#1f2427;--accent:#6cc3d3;--del:#ff9c94;--ins:#83dba8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 "PingFang TC","Noto Sans TC",sans-serif}
+header,main{padding:16px 24px;max-width:1000px;margin:0 auto}main{padding-bottom:60px}
+h1{font-size:20px;margin:0}header p{margin:6px 0 0;color:var(--mute);font-size:14px}a{color:var(--accent)}
+#bar{position:sticky;top:0;background:var(--bg);border-block:1px solid var(--line);z-index:1}
+#bar div{max-width:1000px;margin:0 auto;padding:8px 24px;display:flex;flex-wrap:wrap;gap:8px}
+select,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;min-width:0}
+input{flex:1 1 180px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h2{font-size:18px;margin:32px 0 0}h2 small{font-weight:400;color:var(--mute);font-size:14px}
+article{border-top:1px solid var(--line);padding:14px 0;margin-top:8px}
+h3{font-size:16px;margin:0;display:flex;flex-wrap:wrap;gap:0 12px;align-items:baseline}h3 small{font-weight:400;color:var(--mute);font-size:14px}
+.win{color:var(--ins)}.lose{color:var(--del)}
+dl{margin:6px 0 0;display:grid;grid-template-columns:72px minmax(0,1fr);gap:2px 8px}dt{color:var(--mute);font-size:14px;line-height:27px}dd{margin:0}
+@media(max-width:700px){header,main,#bar div{padding-left:16px;padding-right:16px}dl{grid-template-columns:minmax(0,1fr)}dt{line-height:1.7;margin-top:4px}}
+@media print{#bar{display:none}article{break-inside:avoid}}
+</style>
+<header>
+  <h1>政府採購判決整理</h1>
+  <p>從承接廠商的角度，整理履約與停權爭議中廠商勝訴和敗訴的原因。勝敗以廠商為準。<a href="./">回合約比較</a></p>
+  <p>案情與理由是摘要，請以判決原文為準。每件都讀過主文與主要理由（2026-12-30），但除最高行政法院兩件與不得上訴的桃園地院一件外，未查後續是否上訴或改判。案例是挑選的，不能用來推算勝訴率，也不是法律意見。</p>
+</header>
+<div id="bar"><div>
+  <select id="r" aria-label="結果"></select><select id="k" aria-label="案件類型"></select><select id="t" aria-label="主題"></select>
+  <input id="q" type="search" placeholder="搜尋案號、案情、理由" aria-label="搜尋">
+</div></div>
+<main id="out"></main>
+<script>
+const $=id=>document.getElementById(id),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const win=d=>/勝訴/.test(d.result);let all=[];
+const fill=(id,opts)=>{$(id).append(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));$(id).onchange=draw};
+function card(d){
+  const a=el('article'),h=el('h3'),l=el('a',null,d.name),dl=el('dl');
+  l.href='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(d.id);l.target='_blank';l.rel='noopener noreferrer';
+  h.append(l,el('span',win(d)?'win':'lose',d.result),el('small',null,`${d.kind}　${d.date}`));
+  for(const [k,v] of [['案情',d.facts],['法院理由',d.why],['提醒',d.tip]])dl.append(el('dt',null,k),el('dd',null,v));
+  a.append(h,dl);return a;
+}
+function draw(){
+  const [r,k,t]=['r','k','t'].map(i=>$(i).value),q=$('q').value.trim();
+  const list=all.filter(d=>(!r||win(d)==(r=='win'))&&(!k||d.kind==k)&&(!t||d.topic==t)&&(!q||Object.values(d).join(' ').includes(q)));
+  const out=[];
+  for(const x of new Set(list.map(d=>d.topic))){
+    const g=list.filter(d=>d.topic==x).sort((a,b)=>win(b)-win(a)||b.date.localeCompare(a.date)),w=g.filter(win).length,h=el('h2',null,x+' ');
+    h.append(el('small',null,[w&&`勝訴 ${w} 件`,g.length-w&&`敗訴 ${g.length-w} 件`].filter(Boolean).join('、')));out.push(h,...g.map(card));
+  }
+  $('out').replaceChildren(...(out.length?out:[el('p',null,'沒有符合的判決，請放寬條件。')]));
+}
+fetch('judgments.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  all=j;const n=f=>all.filter(f).length,u=k=>[...new Set(all.map(d=>d[k]))];
+  fill('r',[['',`全部結果（${all.length}）`],['win',`廠商勝訴，含一部（${n(win)}）`],['lose',`廠商敗訴（${n(d=>!win(d))}）`]]);
+  fill('k',[['','全部類型'],...u('kind').map(x=>[x,`${x}（${n(d=>d.kind==x)}）`])]);
+  fill('t',[['','全部主題'],...u('topic').map(x=>[x,`${x}（${n(d=>d.topic==x)}）`])]);
+  $('q').oninput=draw;draw();
+}).catch(()=>$('out').replaceChildren(el('p',null,'判決資料載入失敗，請重新整理頁面。')));
+</script>
+</html>

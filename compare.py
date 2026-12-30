@@ -444,8 +444,8 @@ def _amounts(s):
     """→ [(數值, 單位)]；百分之二十與 20% 視為相同。"""
     n = "[零一二三四五六七八九十百]+"
     s = re.sub(rf"([百千])分之({n}|\d+(?:\.\d+)?)", lambda m: (m[2] if "." in m[2] else str(_cn(m[2]))) + "%‰"[m[1] == "千"], s)
-    s = re.sub(rf"({n})(?=個?(?:倍|日|天|工作天|月))", lambda m: str(_cn(m[1])), s)
-    return [(float(x), u) for x, u in re.findall(r"(\d+(?:\.\d+)?)(?:個?(?:工作|日曆)?)([‰%倍日天月])", s)]
+    s = re.sub(rf"({n})(?=個?(?:倍|日|天|工作天|月|年|小時))", lambda m: str(_cn(m[1])), s)
+    return [(float(x), u) for x, u in re.findall(r"(\d+(?:\.\d+)?)(?:個?(?:工作|日曆)?)([‰%倍日天月年]|小時)", s)]
 
 
 def judge(a, b):
@@ -456,12 +456,30 @@ def judge(a, b):
     out += [[OPPOSITE[k[0]], f"少了「{w}」（{k[1]}）"] for k, w in ha.items() if k not in hb]
     for units, pat, effect, tip in DISPUTES[1]:
         if pat.search(a) and pat.search(b):
-            x, y = ([n for n in _amounts(s) if n[1] in units] for s in (a, b))
+            x, y = ([n for n in _amounts(s) if n[1][-1] in units] for s in (a, b))
             if len(x) == len(y) and [n[1] for n in x] == [n[1] for n in y]:
                 for (p, u), (q, _) in zip(x, y):
                     if p != q:
                         out.append([effect if q > p else OPPOSITE[effect], f"{p:g}{u} → {q:g}{u}：{tip if q > p else '與「' + tip + '」相反'}"])
     return out
+
+
+def load_cases(text):
+    """判決提醒（格式見 cases.txt）→ [{reason, tip, refs: [[簡稱, 裁判書 ID]], pat}]。"""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        m = re.fullmatch(r"(.+?)=([^|]+)\|([^|]+)\|([^|]+)", line)
+        refs = [x.strip().split("@") for x in m[4].split(";")] if m else []
+        if not refs or any(len(x) != 2 or not re.fullmatch(r"[A-Z]+,\d+,[^,]+,\d+,\d{8},\d+", x[1]) for x in refs):
+            raise ValueError(f"cases.txt 第 {n} 行格式不對：{line}")
+        out.append({"reason": m[2].strip(), "tip": m[3].strip(), "refs": refs,
+                    "pat": re.compile("|".join(_phrase(w.strip()) for w in m[1].split(",") if w.strip()))})
+    return out
+
+
+CASES = load_cases((ROOT / "cases.txt").read_text("utf-8"))
 
 
 def best_template(con, templates):
@@ -475,7 +493,11 @@ def best_template(con, templates):
 def report(a, b):
     rows, score = compare(a, b), similarity(a, b)
     for r in rows:
+        if r["j"] is not None:  # 判決提醒看合約現有的條文，與範本相同也要標
+            m = b[r["j"]]["m"].replace(B, "")
+            r["cases"] = [i for i, c in enumerate(CASES) if c["pat"].search(m)]
         # 整份差很多時，範本條文幾乎都「刪除」，逐段判斷沒有意義，只看合約自己的條文
         if r["status"] in ("修改", "填空", "新增") or r["status"] == "刪除" and score >= 0.4:
             r["judge"] = judge(a[r["i"]]["m"] if r["i"] is not None else "", b[r["j"]]["m"] if r["j"] is not None else "")
-    return {"score": score, "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows)}
+    return {"score": score, "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows),
+            "cases": [{k: c[k] for k in ("reason", "tip", "refs")} for c in CASES]}

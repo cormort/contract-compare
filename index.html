@@ -34,7 +34,7 @@ h2 small{font-weight:400;color:var(--mute);font-size:14px}
 del{background:var(--delword);text-decoration:none;border-radius:2px}ins{background:var(--insword);text-decoration:none;border-radius:2px}
 .n{padding:2px 12px 6px 120px;font-size:14px;color:var(--mute);background:var(--soft)}
 .n b{font-weight:600;color:var(--fg)}
-.j{margin:2px 0}.n .bad{color:var(--del)}.n .good{color:var(--ins)}
+.j{margin:2px 0}.refs a{margin-right:12px;white-space:nowrap}.lesson{padding:8px 12px;border-bottom:1px solid var(--line)}.n .bad{color:var(--del)}.n .good{color:var(--ins)}
 .fold{display:block;width:100%;border:0;border-radius:0;background:var(--foldbg);color:var(--accent);text-align:left;font-size:14px;padding:4px 12px}
 .uni .row{grid-template-columns:minmax(0,1fr)}.uni .c+.c{border-left:0}.uni .empty,.uni .same .c:first-child{display:none}
 .scroll{overflow-x:auto;margin-top:12px}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;font-weight:400;white-space:nowrap}
@@ -48,6 +48,7 @@ body.drag{outline:3px dashed var(--accent);outline-offset:-8px}
 </style>
 <header>
   <h1>合約比較</h1>
+  <a href="judgments.html">政府採購判決整理</a>
   <div class="pick">
     <label class="f">合約<select id="b"></select></label>
     <label class="f">原始版（工程會範本）<select id="a"></select></label>
@@ -60,7 +61,7 @@ body.drag{outline:3px dashed var(--accent);outline-offset:-8px}
 <main id="out"></main>
 <script>
 const $=id=>document.getElementById(id), KINDS=['修改','新增','刪除','移動','填空'];
-let base='', rows=[], secs=[], risk=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動']), seq=0;
+let base='', rows=[], secs=[], risk=[], cases=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','判決提醒']), seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const hint=(t)=>$('hint').textContent=t;
 // 本機版（app.py）走 HTTP；放在靜態網站上時改由 worker.js 在瀏覽器裡處理
@@ -105,8 +106,8 @@ async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
-    rows=r.rows;secs=r.sections;risk=r.risks||[];low=r.score<.4;if(mode!='risk')mode=low?'sec':'para';
-    hint(msg+(low?(mode=='risk'?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
+    rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];low=r.score<.4;if(mode!='risk'&&mode!='case')mode=low?'sec':'para';
+    hint(msg+(low?(mode=='risk'||mode=='case'?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
 function pick(label,opts,val,fn){const s=el('select');s.setAttribute('aria-label',label);s.style.width='auto';
@@ -115,16 +116,17 @@ function bar(){
   const q=el('input');q.type='search';q.id='q';q.placeholder='搜尋條文';q.setAttribute('aria-label','搜尋條文');q.oninput=draw;
   const csv=el('button',null,'匯出 CSV');csv.onclick=exportCsv;
   const pr=el('button',null,'列印');pr.onclick=()=>print();
-  const kinds=KINDS.map(k=>{const l=el('label'),c=el('input');c.type='checkbox';c.checked=show.has(k);
-    c.onchange=()=>{c.checked?show.add(k):show.delete(k);draw()};l.append(c,` ${k} ${rows.filter(r=>r.status==k).length}`);return l});
+  const kinds=[...KINDS,'判決提醒'].map(k=>{const l=el('label'),c=el('input');c.type='checkbox';c.checked=show.has(k);
+    c.onchange=()=>{c.checked?show.add(k):show.delete(k);draw()};l.append(c,` ${k} ${rows.filter(r=>k=='判決提醒'?warned(r):r.status==k).length}`);return l});
   $('bar').replaceChildren(
-    pick('比對方式',[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款']],mode,v=>{mode=v;bar();draw()}),
+    pick('比對方式',[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒']],mode,v=>{mode=v;bar();draw()}),
     pick('版面',[['','並排'],['1','單欄']],uni?'1':'',v=>{uni=!!v;draw()}),
-    ...(mode=='para'?[...kinds,q,csv]:mode=='risk'?[csv]:[]),pr);
+    ...(mode=='para'?[...kinds,q,csv]:mode=='sec'?[]:[csv]),pr);
   $('bar').hidden=false;
 }
 const query=()=>$('q')?$('q').value.trim():'';
-const hit=(r,q)=>show.has(r.status)&&(!q||(r.a+r.b+r.sec+r.notes).includes(q));
+const warned=r=>!!(r.cases&&r.cases.length);
+const hit=(r,q)=>(show.has(r.status)||show.has('判決提醒')&&warned(r))&&(!q||(r.a+r.b+r.sec+r.notes).includes(q));
 const visible=()=>rows.filter(r=>hit(r,query()));
 function cell(kind,label,parts){
   const c=el('div','c '+kind);if(kind=='empty')return c;
@@ -139,8 +141,28 @@ function diffRow(r){
   f.append(d);
   if(r.notes.length||r.status=='填空'||r.status=='移動'){const n=el('div','n');n.append(el('b',null,r.status),r.notes.length?'　'+r.notes.join('；'):'');f.append(n)}
   if(r.judge&&r.judge.length){const n=el('div','n');for(const [e,why] of r.judge){const p=el('p','j');p.append(el('b',{不利:'bad',有利:'good'}[e]||'',e=='注意'?'請注意':'可能'+e),'　'+why);n.append(p)}f.append(n)}
+  if(warned(r)&&mode!='case'){const n=el('div','n');for(const i of r.cases){const p=el('p','j');p.append(el('b',null,'判決提醒'),`　${cases[i].reason}：${cases[i].tip} `,refs(cases[i]));n.append(p)}f.append(n)}
   return f;
 }
+function refs(c){
+  const s=el('span','refs');
+  s.append(...c.refs.map(([name,id])=>{const a=el('a',null,name);a.href='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(id);a.target='_blank';a.rel='noopener noreferrer';return a}));return s;
+}
+// 依敗訴原因列出合約現有的條文，與範本相同的也列
+function drawCase(){
+  const out=[el('p','none','曾有廠商因這類條文敗訴，列出來提醒注意。個案事實不同，不代表這份合約會有同樣結果；部分判決未查後續是否上訴或改判。')],no=[];
+  cases.forEach((c,i)=>{
+    const list=rows.filter(r=>(r.cases||[]).includes(i));
+    if(!list.length){no.push(c);return}
+    const h=el('h2',null,c.reason+' ');h.append(el('small',null,`合約有 ${list.length} 段`));
+    const box=el('div','file'),n=el('div','lesson',c.tip+' ');n.append(refs(c));box.append(n,bySec(list));out.push(h,box);
+  });
+  if(no.length){out.push(el('h2',null,`合約裡沒找到相關條文的敗訴原因（${no.length}）`));const u=el('ul','miss');
+    u.append(...no.map(c=>{const l=el('li',null,`${c.reason}：${c.tip} `);l.append(refs(c));return l}));out.push(u)}
+  return out;
+}
+// 每段前標出所在的條；同一條連續時只標一次
+function bySec(list){const f=document.createDocumentFragment();let sec;for(const r of list){if(r.sec!=sec)f.append(el('div','sec',sec=r.sec));f.append(diffRow(r))}return f}
 // 一段裡有利、不利都有時，兩邊都計入
 const judged=(list,e)=>list.filter(r=>(r.judge||[]).some(j=>j[0]==e)).length;
 function fold(list,text,render){
@@ -182,29 +204,29 @@ function drawRisk(){
   head.append(...['類別','修改','填空','新增','刪除','相同','可能不利','可能有利','結果'].map(x=>{const h=el('th',null,x);h.scope='col';return h}));t.append(head);
   const wrap=el('div','scroll');wrap.append(t);out.push(wrap);
   risk.forEach((k,n)=>{
-    const cnt=s=>riskRows(k,s).length,changed=riskRows(k,['修改','填空','新增']),gone=riskRows(k,['刪除']),same=riskRows(k,SAME);
+    const cnt=s=>riskRows(k,s).length,changed=riskRows(k,['修改','填空','新增']),gone=riskRows(k,['刪除']),same=riskRows(k,SAME).filter(r=>!warned(r));
     const state=!k.b?'合約找不到這類條款':changed.length||gone.length?'與範本不同':'與範本相同';
     const tr=el('tr'),a=el('a',null,k.name),th=el('th');a.href='#risk'+n;th.scope='row';th.append(a);
     tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td',null,cnt(s))),...['不利','有利'].map(e=>el('td',null,judged(k.rows.map(i=>rows[i]),e))),el('td',k.b?'':'warn',state));t.append(tr);
     const h=el('h2',null,k.name+' ');h.id='risk'+n;h.append(el('small',null,state));
     const box=el('div','file');
-    // 每段前標出所在的條；同一條連續時只標一次
-    const put=list=>{const f=document.createDocumentFragment();let sec;for(const r of list){if(r.sec!=sec)f.append(el('div','sec',sec=r.sec));f.append(diffRow(r))}return f};
-    const group=(list,text)=>{if(list.length)box.append(fold([list],text,put))};
-    if(low){box.append(put(changed));group(gone,`⋯ 展開範本的這類條文 ${gone.length} 段（合約沒有相同或相近的段落）`)}
-    else box.append(put(riskRows(k,['修改','填空','新增','刪除'])));
+    const group=(list,text)=>{if(list.length)box.append(fold([list],text,bySec))};
+    // 文字相同但有判決提醒的不收合
+    const open=(...ss)=>k.rows.map(i=>rows[i]).filter(r=>ss.includes(r.status)||SAME.includes(r.status)&&warned(r));
+    if(low){box.append(bySec(open('修改','填空','新增')));group(gone,`⋯ 展開範本的這類條文 ${gone.length} 段（合約沒有相同或相近的段落）`)}
+    else box.append(bySec(open('修改','填空','新增','刪除')));
     group(same,`⋯ 展開 ${same.length} 段文字相同的條文`);
     out.push(h,box);
   });
   return out;
 }
-function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():drawPara()))}
+function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():mode=='case'?drawCase():drawPara()))}
 function exportCsv(){
   const c=s=>{s=String(s);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷'],R=mode=='risk';
-  const t=R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...visible().map(line)];
+  const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；'),(r.cases||[]).map(i=>`${cases[i].reason}（${cases[i].refs.map(x=>x[0]).join('、')}）`).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷','判決提醒'],R=mode=='risk';
+  const t=R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
-  a.download=$('b').selectedOptions[0].textContent+(R?'_風險條款.csv':'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  a.download=$('b').selectedOptions[0].textContent+({risk:'_風險條款.csv',case:'_判決提醒.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 async function upload(files){
   let last,err=[];

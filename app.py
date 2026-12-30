@@ -60,6 +60,8 @@ class Handler(BaseHTTPRequestHandler):
     def get(self, path, q):
         if path == "/":
             self.reply(200, (ROOT / "index.html").read_bytes(), "text/html")
+        elif path in ("/judgments.html", "/judgments.json"):
+            self.reply(200, (ROOT / path[1:]).read_bytes(), "text/html" if path.endswith("html") else "application/json")
         elif path == "/api/docs":
             self.reply(200, {f: [p.name for p in docs(f)] for f in ("templates", "contracts")})
         elif path == "/api/suggest":  # 最像的工程會範本版本
