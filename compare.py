@@ -1,0 +1,356 @@
+"""契約條款解析與比對（只用標準庫；檔案轉文字靠本機 LibreOffice）。"""
+import collections
+import difflib
+import math
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import unicodedata
+from functools import lru_cache
+
+from docx_text import docx_text
+
+ROOT = pathlib.Path(__file__).resolve().parent
+CACHE = ROOT / "cache"
+EXTS = {".docx", ".doc", ".odt"}
+_lock = threading.Lock()
+
+CHECKED = "■█☑☒▣✓✔✅\uf052\uf0fe\uf0fd\uf0fc\uf06e"
+BOX = str.maketrans({**{c: "■" for c in CHECKED}, **{c: "□" for c in "☐▢◻\uf0a8\uf06f\uf0a3\uf071"}})
+NUM = "一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾"
+LABELS = [  # 由上而下的編號層級樣式
+    ("條", rf"第[{NUM}\d]+條(?:之[{NUM}\d]+)?(?![第之款項目及至、,附])"),
+    ("一、", rf"[{NUM}]+[、.]"),
+    ("(一)", rf"\([{NUM}]+\)"),
+    ("1.1", r"\d+(?:\.\d+)+\.?(?=\s)"),
+    ("1.", r"\d{1,2}[.、](?!\d)"),
+    ("(1)", r"\(\d{1,2}\)"),
+    ("【1】", r"【\d+】"),
+]
+LABEL_RE = re.compile(r"\s*(□|■)?\s*(?:" + "|".join(f"({p})" for _, p in LABELS) + r")\s*")
+ATTACH_RE = re.compile(rf"^(?:第[{NUM}\d]+條(?:其他)?附件|附件|附錄|附表)")
+TOC_RE = re.compile(r"^第.{1,4}條.*[\t.…·]\s*\d+$")
+# 空格欄位：底線、連續空白、○○
+BLANK_RE = re.compile(r"\s*_[_\s]*|\s*[○◎][○◎\s]*|\s{2,}")
+NOTE_RE = re.compile(r"\([^()]*(?:載明|填寫|勾選|填列|免填)[^()]*\)")
+B = "\0"  # 空格欄位的內部標記
+
+
+def to_text(path):
+    """轉成純文字。.docx 直接讀；.doc、.odt 先用 LibreOffice 轉成 .docx（依修改時間快取）。"""
+    path = pathlib.Path(path)
+    if path.suffix.lower() == ".docx":
+        return docx_text(path.read_bytes())
+    out = CACHE / path.parent.name / (path.name + ".docx")
+    if not out.exists() or out.stat().st_mtime < path.stat().st_mtime:
+        exe = shutil.which("soffice") or "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with _lock, tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / ("in" + path.suffix.lower())
+            shutil.copy(path, src)
+            subprocess.run([exe, "--headless", f"-env:UserInstallation={(CACHE / 'lo').as_uri()}",
+                            "--convert-to", "docx", "--outdir", tmp, str(src)], capture_output=True, timeout=120)
+            made = src.with_suffix(".docx")
+            if not made.exists():
+                raise ValueError(f"無法讀取 {path.name}（檔案可能損壞或有密碼）")
+            shutil.copyfile(made, out)
+    return docx_text(out.read_bytes())
+
+
+def norm(s):
+    return unicodedata.normalize("NFKC", s.translate(BOX))
+
+
+def squash(s):
+    """標出空格欄位後去掉其餘空白。句號後與句尾非冒號處的多餘空白不算欄位。"""
+    s = re.sub(r"(?<=[。;])\s+", "", s.strip("\n\r\t")).lstrip()
+    s = BLANK_RE.sub(lambda m: m[0] if m[0].isspace() and m.end() == len(s) and s[m.start() - 1] not in ":為" else B, s)
+    return re.sub(r"\s+", "", s)
+
+
+def party_map(text):
+    """甲方／乙方 → 機關／廠商，合約 → 契約。預設甲方是機關；開頭寫明「廠商（以下簡稱甲方）」時對調。
+    兩組詞等長，所以換過的比對字串和原文逐字對得上，畫面能照樣顯示原文。"""
+    m = re.search(r"([^、,。及與和\n]{0,40})\(以下簡稱[「『\"]?甲方", norm(text[:3000]))
+    a, b = ("廠商", "機關") if m and "廠商" in m[1] else ("機關", "廠商")
+    return lambda s: re.sub("[甲乙]方", lambda x: a if x[0] == "甲方" else b, s).replace("合約", "契約")
+
+
+def parse(text):
+    paras = _parse(text, "條")
+    if len({p["sec"] for p in paras}) < 3:  # 沒有「第X條」的合約，改用「一、標題」分條
+        alt = _parse(text, "一、")
+        if len({p["sec"] for p in alt}) >= 3:
+            return alt
+    return paras
+
+
+def _parse(text, head):
+    """→ [{sec, label, text, m, key}]；m 為標出空格的比對字串，key 再去掉空格與勾選狀態。"""
+    paras, sec, stack, party = [], "前言", [], party_map(text)
+    style = None  # 條號用國字或數字，以第一個為準；附件表單裡另一種寫法的「第1條」不算本文的條
+    for raw in text.splitlines():
+        s = norm(raw)
+        if not re.search(r"\w", s.replace("_", "")) or TOC_RE.match(s.strip()):
+            continue
+        m = LABEL_RE.match(s)
+        kind = label = ""
+        body = s
+        if ATTACH_RE.match(s.strip()) and len(s.strip()) < 40 and "。" not in s:
+            sec, stack = re.sub(r"\s+", " ", s.strip()), []
+        elif m:
+            i = next(i for i, g in enumerate(m.groups()[1:]) if g)
+            kind, label = LABELS[i][0], m[i + 2]
+            body = (m[1] or "") + s[m.end():]
+            title = NOTE_RE.sub("", body).strip(" ::")
+            arabic = bool(re.search(r"\d", label))
+            is_head = kind == head and title and style in (None, arabic)
+            if is_head and len(title) <= 25 and "。" not in title:
+                sec, stack, style = f"{label} {title}", [], arabic
+                label = ""
+            elif is_head:  # 條號後直接接內文、沒有條名
+                sec, stack, style = f"{label} {title[:15]}…", [], arabic
+                label = ""
+            else:
+                kinds = [k for k, _ in stack]
+                if kind in kinds:
+                    stack = stack[:kinds.index(kind)]
+                stack = stack + [(kind, label)]
+        mm = squash(body)
+        text_ = mm.replace(B, "＿＿")
+        mm = party(mm)
+        key = mm.replace(B, "").replace("■", "□")
+        if not re.search(r"\w", key):
+            continue
+        paras.append({"sec": sec, "label": "".join(l for _, l in stack) if label else "",
+                      "text": text_, "m": mm, "key": key})
+    return paras
+
+
+@lru_cache(maxsize=128)
+def _load(path, mtime):
+    return parse(to_text(path))
+
+
+def load(path):
+    return _load(str(path), pathlib.Path(path).stat().st_mtime)
+
+
+def _fill(tpl, con):
+    """con 是否只是把 tpl 的空格填上？是 → 填入值列表，否 → None。"""
+    segs = tpl.replace("■", "□").split(B)
+    con = con.replace(B, "")
+    flat = con.replace("■", "□")
+    if len(segs) == 1:
+        return [] if flat == segs[0] else None
+    if len("".join(segs)) < 2 or not flat.startswith(segs[0]) or not flat.endswith(segs[-1]):
+        return None
+    pos, end, fills = len(segs[0]), len(flat) - len(segs[-1]), []
+    for seg in segs[1:-1]:
+        i = flat.find(seg, pos, end)
+        if i < 0:
+            return None
+        fills.append(con[pos:i])
+        pos = i + len(seg)
+    return fills + [con[pos:end]] if pos <= end else None
+
+
+def fill_match(tpl, con):
+    """→ (填入值, 被刪掉的填寫說明) 或 None。合約若改寫了說明文字，不算單純填空。"""
+    f = _fill(tpl, con)
+    if f is not None:
+        return [x for x in f if x], []
+    clean = lambda s: s.replace(B, "")
+    tn, cn = [clean(n) for n in NOTE_RE.findall(tpl)], [clean(n) for n in NOTE_RE.findall(con)]
+    if not tn or any(n not in tn for n in cn):
+        return None
+    f = _fill(NOTE_RE.sub("", tpl), NOTE_RE.sub("", con))
+    if f is None:
+        return None
+    for n in cn:
+        tn.remove(n) if n in tn else None
+    return [x for x in f if x], tn
+
+
+def checks(tpl, con):
+    """勾選狀態變動的說明。"""
+    def boxes(s):
+        return [(m[0][0], m[1].replace(B, "")[:20]) for m in re.finditer(r"[□■]([^□■]*)", s)]
+    a, b = boxes(tpl), boxes(con)
+    if len(a) != len(b):
+        return []
+    return [("勾選：" if y[0] == "■" else "取消勾選：") + y[1] for x, y in zip(a, b) if x[0] != y[0]]
+
+
+def inline(pa, pb):
+    """逐字差異 → [[op, a片段, b片段]]。用統一稱謂後的字串比，切回原文顯示。"""
+    a, b, out = pa["text"], pb["text"], []
+    ka, kb = pa["m"].replace(B, "＿＿"), pb["m"].replace(B, "＿＿")
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ka, kb, autojunk=False).get_opcodes():
+        # 夾在兩處改動間的單一相同字併入改動，避免碎片
+        if op == "equal" and i2 - i1 < 2 and out and i2 < len(a) and j2 < len(b):
+            op = "replace"
+        if out and op != "equal" and out[-1][0] != "equal":
+            out[-1][1] += a[i1:i2]
+            out[-1][2] += b[j1:j2]
+        else:
+            out.append(["equal" if op == "equal" else "change", a[i1:i2], b[j1:j2]])
+    return out
+
+
+def _title(sec):
+    return re.sub(rf"^(?:第[{NUM}\d]+條(?:之[{NUM}\d]+)?|[{NUM}]+[、.])\s*", "", sec)
+
+
+def _bigrams(s):
+    return {s[i:i + 2] for i in range(len(s) - 1)} or {s}
+
+
+def align(A, B_):
+    """→ {b索引: a索引}。先對齊完全相同段落，再配填空，最後配相似段落。"""
+    pair = {}
+    sm = difflib.SequenceMatcher(None, [p["key"] for p in A], [p["key"] for p in B_], autojunk=False)
+    for i, j, n in sm.get_matching_blocks():
+        pair.update((j + k, i + k) for k in range(n))
+    left_a = [i for i in range(len(A)) if i not in set(pair.values())]
+    left_b = [j for j in range(len(B_)) if j not in pair]
+
+    grams_a = {i: _bigrams(A[i]["key"]) for i in left_a}
+    grams_b = {j: _bigrams(B_[j]["key"]) for j in left_b}
+    b_of_a = {i: j for j, i in pair.items()}
+    # 每個範本段落在合約中的預期位置，用來在同分時挑最近的
+    expect, last = {}, -1
+    for i in range(len(A)):
+        last = b_of_a.get(i, last + 1)
+        expect[i] = last
+    cand = []
+    # ponytail: 全配對 O(n²)，約千段契約數秒內；一段被拆成多段時只會配到最像的一段
+    for i in left_a:
+        for j in left_b:
+            same = _title(A[i]["sec"]) == _title(B_[j]["sec"])
+            near = -abs(expect[i] - j)
+            ga, gb = grams_a[i], grams_b[j]
+            dice = 2 * len(ga & gb) / (len(ga) + len(gb))
+            if same and B in A[i]["m"] and fill_match(A[i]["m"], B_[j]["m"]):
+                cand.append((2, near, i, j))
+            elif dice >= (0.45 if same else 0.75) and (same or min(len(A[i]["key"]), len(B_[j]["key"])) >= 10):
+                cand.append((dice + 0.1 * same, near, i, j))
+    used = set()
+    for _, _, i, j in sorted(cand, reverse=True):
+        if i not in used and j not in pair:
+            pair[j] = i
+            used.add(i)
+    return pair
+
+
+def compare(A, B_):
+    """A 為基準、B_ 為合約 → 依合約順序排列的差異列。"""
+    pair = align(A, B_)
+    b_of_a = {i: j for j, i in pair.items()}
+    deleted_after, last = {}, -1
+    for i in range(len(A)):
+        if i in b_of_a:
+            last = b_of_a[i]
+        else:
+            deleted_after.setdefault(last, []).append(i)
+
+    def row(status, a=None, b=None, notes=(), diff=None):
+        p = b or a
+        return {"status": status, "sec": p["sec"], "notes": list(notes), "diff": diff,
+                "la": a["label"] if a else "", "lb": b["label"] if b else "",
+                "a": a["text"] if a else "", "b": b["text"] if b else ""}
+
+    rows = [row("刪除", A[i]) for i in deleted_after.get(-1, [])]
+    for j, b in enumerate(B_):
+        if j not in pair:
+            rows.append(row("新增", None, b))
+        else:
+            a = A[pair[j]]
+            f = fill_match(a["m"], b["m"])
+            notes = checks(a["m"], b["m"])
+            if a["key"] == b["key"]:
+                status = "填空" if notes else "相同"
+            elif f is not None:
+                status = "填空"
+                notes += [f"填入：{x}" for x in f[0]] + [f"刪去說明：{x}" for x in f[1]]
+            else:
+                status = "修改"
+            ta, tb = _title(a["sec"]), _title(b["sec"])
+            if ta != tb and difflib.SequenceMatcher(None, ta, tb).ratio() < 0.5 and len(a["key"]) >= 10:
+                notes.append(f"移動：原在「{a['sec']}」")
+                status = "移動" if status == "相同" else status
+            rows.append(row(status, a, b, notes, inline(a, b) if status in ("修改", "填空") else None))
+        rows += [row("刪除", A[i]) for i in deleted_after.get(j, [])]
+    return rows
+
+
+def similarity(A, B_):
+    a, b = {p["key"] for p in A}, {p["key"] for p in B_}
+    return len(a & b) / (len(a | b) or 1)
+
+
+# 同一主題的常見條名寫法；自擬合約的條名通常和範本不同字
+TOPICS = [re.compile(t) for t in (
+    "標的|服務內容|服務範圍|工作內容|工作範圍|工作項目|委託事項|委託內容", "價金之(?:給付|計算方式)$|總價|金額|報酬|費用$|計價",
+    "給付條件|付款|請款|支付", "稅", "期限|期間", "驗收|交付及審查", "保險", "保證金", "保固", "遲延|逾期|罰則|罰款",
+    "智慧財產|著作|權利(?:及責任|歸屬|義務)", "契約變更|轉讓|轉包", "終止|解除|解約", "爭議|涉訟|訴訟|管轄|仲裁|準據法", "保密|機密|個人資料|個資")]
+
+
+def sections(A, B_):
+    """逐條對照：依條名與用字把兩邊的條配對。給結構或用語與範本差很多的合約用。
+    → [{a, b, title, pa, pb}]，依合約順序；a 或 b 為 None 表示另一邊找不到對應的條。"""
+    def group(P):
+        g = {}
+        for p in P:
+            g.setdefault(p["sec"], []).append(p)
+        return g
+    ga, gb = group(A), group(B_)
+
+    # 罕見字詞權重高，避免「機關」「廠商」這種每條都有的詞主導配對
+    count = {(s, k): collections.Counter(x for p in v for x in _bigrams(p["key"]))
+             for s, g in (("a", ga), ("b", gb)) for k, v in g.items()}
+    df = collections.Counter(x for c in count.values() for x in c)
+    vec = {}
+    for k, c in count.items():
+        v = {x: (1 + math.log(n)) * math.log(len(count) / df[x] + 1) for x, n in c.items()}
+        length = math.sqrt(sum(w * w for w in v.values())) or 1
+        vec[k] = {x: w / length for x, w in v.items()}
+
+    cand = []
+    for i in ga:
+        for j in gb:
+            if (i == "前言") != (j == "前言"):
+                continue
+            va, vb = vec["a", i], vec["b", j]
+            body = sum(w * vb.get(x, 0) for x, w in va.items())
+            ta, tb = _title(i), _title(j)
+            title = difflib.SequenceMatcher(None, ta, tb).ratio() if ta and tb else 0
+            topic = any(t.search(ta) and t.search(tb) for t in TOPICS)
+            if topic or title >= 0.75 or body >= 0.2 or body + title * 0.3 >= 0.25:
+                cand.append((body + title + topic * 0.5, i, j))
+    pair, used = {}, set()
+    for _, i, j in sorted(cand, key=lambda c: -c[0]):
+        if i not in used and j not in pair:
+            pair[j] = i
+            used.add(i)
+
+    keys_a, keys_b = {p["key"] for p in A}, {p["key"] for p in B_}
+    show = lambda P, other: [[p["label"], p["text"], p["key"] in other] for p in P]
+    out = [{"a": i, "b": None, "pa": show(ga[i], keys_b), "pb": []} for i in ga if i not in used]
+    return out + [{"a": pair.get(j), "b": j, "pa": show(ga[pair[j]], keys_b) if j in pair else [],
+                   "pb": show(gb[j], keys_a)} for j in gb]
+
+
+def best_template(con, templates):
+    """templates: {檔名: 段落}。→ (檔名, 相似度)；跟哪份都不像時，分數沒有意義，用勞務採購最新版。"""
+    score, name = max((similarity(p, con), n) for n, p in templates.items())
+    if score < 0.05:
+        name = max((n for n in templates if n.startswith("勞務採購_")), default=name)
+    return name, score
+
+
+def report(a, b):
+    return {"score": similarity(a, b), "rows": compare(a, b), "sections": sections(a, b)}

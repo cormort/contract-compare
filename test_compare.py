@@ -1,0 +1,108 @@
+"""python3 test_compare.py — 用工程會勞務範本改出一份假合約，檢查每種差異都分對類。"""
+import collections
+import io
+import zipfile
+
+from compare import ROOT, best_template, compare, load, parse, sections, to_text
+from docx_text import chinese, docx_text
+
+T = ROOT / "templates"
+tpl = T / "勞務採購_1141231.odt"
+A = load(tpl)
+text = to_text(tpl)
+
+
+def edit(*subs):
+    t = text
+    for old, new in subs:
+        assert t.count(old) >= 1, old
+        t = t.replace(old, new, 1)
+    return [r for r in compare(A, parse(t)) if r["status"] != "相同"]
+
+
+def one(status, *subs):
+    rows = edit(*subs)
+    assert [r["status"] for r in rows] == [status], [(r["status"], r["a"][:40], r["b"][:40], r["notes"]) for r in rows]
+    return rows[0]
+
+
+# 相同檔案零差異；全半形與多餘空白不算差異
+assert not edit()
+assert not edit(("(四)契約文件之一切規定", "（四） 契約文件之一切規定"))
+# 填空、勾選
+r = one("填空", ("契約價金____%", "契約價金20%"))
+assert r["notes"] == ["填入:20"] or r["notes"] == ["填入：20"], r["notes"]
+r = one("填空", ("□單價計算法", "■單價計算法"))
+assert r["notes"] and r["notes"][0].startswith("勾選：單價計算法"), r["notes"]
+r = one("填空", ("副本_____份(請載明)", "副本3份(請載明)"))
+# 改寫：一字之差也要抓到；改寫填寫說明裡的預設值不能當成填空
+assert one("修改", ("由機關負擔；致履約成本減少者", "由廠商負擔；致履約成本減少者"))["diff"]
+one("修改", ("調整契約價金(由機關於招標時載明得調整之標的項目)", "調整契約價金(由機關於招標時載明不得調整之標的項目)"))
+# 填空同時又改字 → 仍是修改
+one("修改", ("契約價金____% (由機關視需要於招標時載明)減價", "契約價金20% (由機關視需要於招標時載明)加價"))
+# 新增、刪除
+one("新增", ("第二條  履約標的\n", "(九)本契約另適用公司資訊安全政策之全部規定。\n第二條  履約標的\n"))
+one("刪除", ("4.大比例尺圖者優於小比例尺圖者。\n", ""))
+# 移到別條
+line = "(六)契約所使用之度量衡單位，除另有規定者外，以法定度量衡單位為之。\n"
+r = one("移動", (line, ""), ("第六條  稅捐\n", "第六條  稅捐\n" + line))
+assert "第一條" in r["notes"][0]
+# 每一段都要出現在結果裡，不可漏列
+B = load(T / "勞務採購_1120711.odt")
+rows = compare(B, A)
+assert sum(r["status"] != "刪除" for r in rows) == len(A)
+assert sum(r["status"] != "新增" for r in rows) == len(B)
+# 能認出合約用的是哪一版範本
+con = parse(text.replace("契約價金____%", "契約價金20%"))
+assert best_template(con, {p.name: load(p) for p in T.glob("*.odt")})[0] == tpl.name
+# 自擬合約：條名、稱謂都和範本不同，也要配到對的條
+own = """委託檢測服務合約書
+立合約書人：某某機關（以下簡稱甲方）與測試檢驗股份有限公司（以下簡稱乙方）
+第一條 服務內容
+乙方應依甲方指定之樣品辦理水質檢測，並出具檢測報告。
+第二條 合約期間
+自民國113年1月1日起至113年12月31日止。
+第三條 付款辦法
+乙方完成檢測並交付報告後開立發票請款，甲方應於收到請款單據後30日內付款。
+第四條 逾期罰則
+乙方未依期限交付報告者，每逾一日按合約總價千分之一計算逾期違約金。
+第五條 保密義務
+乙方對於因履行本合約所知悉之甲方資料應予保密，不得洩漏予第三人。
+第六條 合約終止
+乙方違反本合約情節重大者，甲方得以書面通知終止或解除合約之全部或一部。
+第七條 雙方因本合約涉訟時，同意以臺灣臺北地方法院為第一審管轄法院，並得先行調解或仲裁。
+"""
+want = ["履約標的", "履約期限", "契約價金之給付條件", "遲延履約", "保密及安全需求", "契約終止解除及暫停執行", "爭議處理"]
+for sample in (own, own.replace("條 ", "、")):  # 第二種：以「第一、」以外的「一、」分條
+    sample = sample if sample is own else sample.replace("\n第", "\n")
+    got = {s["b"]: s["a"] for s in sections(A, parse(sample)) if s["b"]}
+    assert [v.split()[-1] for k, v in got.items() if k != "前言"] == want, got
+# 只有稱謂不同不算差異，但畫面要保留原文；廠商是甲方時要對調
+sw = parse(text.replace("機關", "甲方").replace("廠商", "乙方"))
+assert sum(r["status"] != "相同" for r in compare(A, sw)) <= 2
+assert any("甲方" in p["text"] for p in sw)
+assert parse("得標廠商（以下簡稱甲方）與機關（以下簡稱乙方）\n甲方應交付")[1]["m"] == "廠商應交付"
+
+# Word 讀取：追蹤修訂（刪除的拿掉、插入的留著）、自動編號、獨立一格的勾選框
+P = lambda x, lvl=None: "<w:p>" + (f'<w:pPr><w:numPr><w:ilvl w:val="{lvl}"/><w:numId w:val="1"/></w:numPr></w:pPr>' if lvl is not None else "") + x + "</w:p>"
+R = lambda x: f"<w:r><w:t>{x}</w:t></w:r>"
+NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+lv = lambda i, f, t: f'<w:lvl w:ilvl="{i}"><w:start w:val="1"/><w:numFmt w:val="{f}"/><w:lvlText w:val="{t}"/></w:lvl>'
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    z.writestr("word/document.xml", f"<w:document {NS}><w:body>"
+               + P(R("甲") + '<w:del w:id="2"><w:r><w:delText>乙</w:delText></w:r></w:del><w:ins w:id="3">' + R("丙") + "</w:ins>")
+               + P(R("標的"), 0) + P(R("一款"), 1) + P(R("二款"), 1) + P(R("期限"), 0) + P(R("重來"), 1)
+               + f"<w:tbl><w:tr><w:tc>{P(R('□'))}</w:tc><w:tc>{P(R('選項'))}{P(R('說明'))}</w:tc></w:tr></w:tbl>"
+               + "</w:body></w:document>")
+    z.writestr("word/numbering.xml", f'<w:numbering {NS}><w:abstractNum w:abstractNumId="0">'
+               + lv(0, "taiwaneseCountingThousand", "第%1條") + lv(1, "decimal", "%2.") + "</w:abstractNum>"
+               '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>')
+assert docx_text(buf.getvalue()).split("\n") == ["甲丙", "第一條 標的", "1. 一款", "2. 二款", "第二條 期限", "1. 重來", "□\t選項", "說明"]
+assert [chinese(n) for n in (9, 10, 21, 105, 110)] == ["九", "十", "二十一", "一百零五", "一百一十"]
+try:
+    docx_text(b"junk")
+    raise SystemExit("壞檔沒有被擋下")
+except ValueError:
+    pass
+print("ok", dict(collections.Counter(r["status"] for r in rows)))
