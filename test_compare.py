@@ -1,17 +1,27 @@
 """python3 test_compare.py — 用工程會勞務範本改出一份假合約，檢查每種差異都分對類。"""
 import collections
 import io
+import json
 import zipfile
 
-import json
-
-from compare import ROOT, best_template, compare, judge, load, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
-from docx_text import chinese, docx_text
+from compare import ROOT, best_template, compare, fill_match, judge, load, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
+from docx_text import chinese, docx_text, number
 
 T = ROOT / "templates"
-tpl = T / "勞務採購_1141231.odt"
-A = load(tpl)
-text = to_text(tpl)
+if (T / "勞務採購_1141231.odt").exists():
+    tpl_name = "勞務採購_1141231.odt"
+    A = load(T / tpl_name)
+    text = to_text(T / tpl_name)
+    B = load(T / "勞務採購_1120711.odt")
+    all_tpls = {p.name: load(p) for p in T.glob("*.odt")}
+else:
+    with zipfile.ZipFile(ROOT / "templates.zip") as z:
+        tpl_texts = {n: z.read(n).decode() for n in z.namelist()}
+    tpl_name = "勞務採購_1141231.txt"
+    text = tpl_texts[tpl_name]
+    A = parse(text)
+    B = parse(tpl_texts["勞務採購_1120711.txt"])
+    all_tpls = {n: parse(t) for n, t in tpl_texts.items()}
 
 
 def edit(*subs):
@@ -42,6 +52,8 @@ assert one("修改", ("由機關負擔；致履約成本減少者", "由廠商�
 one("修改", ("調整契約價金(由機關於招標時載明得調整之標的項目)", "調整契約價金(由機關於招標時載明不得調整之標的項目)"))
 # 填空同時又改字 → 仍是修改
 one("修改", ("契約價金____% (由機關視需要於招標時載明)減價", "契約價金20% (由機關視需要於招標時載明)加價"))
+# 重複的填寫說明超出範本數量不算填空
+assert fill_match("副本\0份(請載明)", "副本3份(請載明)(請載明)") is None
 # 新增、刪除
 one("新增", ("第二條  履約標的\n", "(九)本契約另適用公司資訊安全政策之全部規定。\n第二條  履約標的\n"))
 one("刪除", ("4.大比例尺圖者優於小比例尺圖者。\n", ""))
@@ -50,13 +62,17 @@ line = "(六)契約所使用之度量衡單位，除另有規定者外，以法�
 r = one("移動", (line, ""), ("第六條  稅捐\n", "第六條  稅捐\n" + line))
 assert "第一條" in r["notes"][0]
 # 每一段都要出現在結果裡，不可漏列
-B = load(T / "勞務採購_1120711.odt")
 rows = compare(B, A)
 assert sum(r["status"] != "刪除" for r in rows) == len(A)
 assert sum(r["status"] != "新增" for r in rows) == len(B)
-# 能認出合約用的是哪一版範本
+# 能認出合約用的是哪一版範本；無範本時應明確報錯
 con = parse(text.replace("契約價金____%", "契約價金20%"))
-assert best_template(con, {p.name: load(p) for p in T.glob("*.odt")})[0] == tpl.name
+assert best_template(con, all_tpls)[0] == tpl_name
+try:
+    best_template(con, {})
+    raise SystemExit("空範本清單沒有被擋下")
+except ValueError:
+    pass
 # 自擬合約：條名、稱謂都和範本不同，也要配到對的條
 own = """委託檢測服務合約書
 立合約書人：某某機關（以下簡稱甲方）與測試檢驗股份有限公司（以下簡稱乙方）
@@ -114,6 +130,7 @@ CASES = [
     ('機關於接到廠商提出請款單據後15工作天內付款。', '機關於接到廠商提出請款單據後60工作天內付款。', '不利'),
     ('契約因政策變更而終止者，機關應補償廠商因此所生之損失。', '契約因政策變更而終止者，機關不補償廠商因此所生之損失。', '不利'),
     ('廠商履約所完成之著作，其著作財產權歸廠商所有，並授權機關利用。', '廠商履約所完成之著作，其著作財產權於完成時即讓與機關，廠商不得自行利用。', '不利'),
+    ('複驗以3次為限。', '複驗以2次為限。', '不利'),
     ('廠商應於接獲機關通知後，自費予以修正或重做。', '廠商應於收到機關通知後，自費予以修正或重做。', '無'),
     ('逾期違約金之總額，以契約價金總額之20%為上限。', '逾期違約金之總額，以契約價金總額之百分之二十為上限。', '無'),
     ('廠商不得將契約轉包。廠商違反者，機關得終止契約。', '乙方不得將合約轉包。乙方違反者，甲方得終止合約。', '無'),
@@ -125,11 +142,12 @@ say = lambda a, b: {j[0] for j in judge(*(party_map("")(squash(norm(x))) for x i
 for a, b, want in CASES:
     assert say(a, b) == ({want} if want != "無" else set()), (a, b, say(a, b))
     assert say(b, a) == ({"有利"} if want != "無" else set()), (b, a, say(b, a))
-try:
-    load_disputes("不設上限=不好 | 說明")
-    raise SystemExit("字典格式錯誤沒有被擋下")
-except ValueError:
-    pass
+for bad_d in ("不設上限=不好 | 說明", "數字變大 週:付款=不利 | 單位不支援", ",=不利 | 空關鍵詞"):
+    try:
+        load_disputes(bad_d)
+        raise SystemExit(f"字典格式錯誤沒有被擋下：{bad_d}")
+    except ValueError:
+        pass
 
 # 判決提醒：與範本相同的條文也要標；合約已刪掉的條文不標；資料格式錯要擋下
 same = report(A, A)
@@ -146,7 +164,7 @@ assert len(names) == len(J) and {d["result"] for d in J} == {"廠商勝訴", "�
 for c in same["cases"]:
     for name, i in c["refs"]:
         assert names[i]["name"] == name and "敗訴" in names[i]["result"], (name, i)
-for bad in ("詞=原因 | 提醒", "詞=原因 | 提醒 | 沒有編號", "詞=原因 | 提醒 | 名稱@https://example.com"):
+for bad in ("詞=原因 | 提醒", "詞=原因 | 提醒 | 沒有編號", "詞=原因 | 提醒 | 名稱@https://example.com", ",=原因 | 提醒 | 案@TPHV,113,重上,4,20260429,1"):
     try:
         load_cases(bad)
     except ValueError:
@@ -169,10 +187,29 @@ with zipfile.ZipFile(buf, "w") as z:
                + lv(0, "taiwaneseCountingThousand", "第%1條") + lv(1, "decimal", "%2.") + "</w:abstractNum>"
                '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>')
 assert docx_text(buf.getvalue()).split("\n") == ["甲丙", "第一條 標的", "1. 一款", "2. 二款", "第二條 期限", "1. 重來", "□\t選項", "說明"]
-assert [chinese(n) for n in (9, 10, 21, 105, 110)] == ["九", "十", "二十一", "一百零五", "一百一十"]
-try:
-    docx_text(b"junk")
-    raise SystemExit("壞檔沒有被擋下")
-except ValueError:
-    pass
+assert [chinese(n) for n in (0, 9, 10, 21, 105, 110, 1000, -1)] == ["零", "九", "十", "二十一", "一百零五", "一百一十", "1000", "-1"]
+assert number(0, "ideographTraditional") == "0" and number(1, "ideographTraditional") == "甲"
+assert number(0, "lowerLetter") == "0" and number(0, "lowerRoman") == "0"
+# 循環 numStyleLink 不會無窮遞迴；缺少 body 要報 ValueError
+cyc = io.BytesIO()
+with zipfile.ZipFile(cyc, "w") as z:
+    z.writestr("word/document.xml", f"<w:document {NS}><w:body>{P(R('測試'), 0)}</w:body></w:document>")
+    z.writestr("word/styles.xml", f'<w:styles {NS}>'
+               '<w:style w:type="numbering" w:styleId="S1"><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style>'
+               '<w:style w:type="numbering" w:styleId="S2"><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>')
+    z.writestr("word/numbering.xml", f'<w:numbering {NS}>'
+               '<w:abstractNum w:abstractNumId="0"><w:numStyleLink w:val="S1"/></w:abstractNum>'
+               '<w:abstractNum w:abstractNumId="1"><w:numStyleLink w:val="S2"/></w:abstractNum>'
+               '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
+               '<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>')
+assert docx_text(cyc.getvalue()) == "測試"
+empty_doc = io.BytesIO()
+with zipfile.ZipFile(empty_doc, "w") as z:
+    z.writestr("word/document.xml", f"<w:document {NS}></w:document>")
+for bad in (b"junk", empty_doc.getvalue()):
+    try:
+        docx_text(bad)
+        raise SystemExit("壞檔沒有被擋下")
+    except ValueError:
+        pass
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

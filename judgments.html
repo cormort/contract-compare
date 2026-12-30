@@ -44,8 +44,8 @@ function card(d){
   a.append(h,dl);return a;
 }
 function draw(){
-  const [r,k,t]=['r','k','t'].map(i=>$(i).value),q=$('q').value.trim();
-  const list=all.filter(d=>(!r||win(d)==(r=='win'))&&(!k||d.kind==k)&&(!t||d.topic==t)&&(!q||Object.values(d).join(' ').includes(q)));
+  const [r,k,t]=['r','k','t'].map(i=>$(i).value),q=$('q').value.trim().toLowerCase();
+  const list=all.filter(d=>(!r||win(d)==(r=='win'))&&(!k||d.kind==k)&&(!t||d.topic==t)&&(!q||Object.values(d).join(' ').toLowerCase().includes(q)));
   const out=[];
   for(const x of new Set(list.map(d=>d.topic))){
     const g=list.filter(d=>d.topic==x).sort((a,b)=>win(b)-win(a)||b.date.localeCompare(a.date)),w=g.filter(win).length,h=el('h2',null,x+' ');

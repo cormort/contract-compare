@@ -65,17 +65,17 @@ let base='', rows=[], secs=[], risk=[], cases=[], low=false, mode='para', uni=fa
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const hint=(t)=>$('hint').textContent=t;
 // 本機版（app.py）走 HTTP；放在靜態網站上時改由 worker.js 在瀏覽器裡處理
-const WEB=!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)||location.search=='?web';
+const WEB=!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)||new URLSearchParams(location.search).has('web');
 let worker,calls={},n=0;
 if(WEB){worker=new Worker('worker.js',{type:'module'});
-  worker.onmessage=({data:{id,out,error}})=>{const c=calls[id];delete calls[id];error?c[1](Error(error)):c[0](out)};
+  worker.onmessage=({data:{id,out,error}})=>{const c=calls[id];if(!c)return;delete calls[id];error?c[1](Error(error)):c[0](out)};
   worker.onerror=()=>{for(const c of Object.values(calls))c[1](Error('比對程式載入失敗，請確認網路可連到 cdn.jsdelivr.net 後重新整理。'));calls={}}}
 function api(u,o){
   if(!WEB)return http(u,o);
   const x=new URL(u,location.href);
   return new Promise((ok,no)=>{calls[++n]=[ok,no];worker.postMessage({id:n,path:x.pathname,q:Object.fromEntries(x.searchParams),file:o&&o.body})});
 }
-async function http(u,o){const r=await fetch(u,o),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+async function http(u,o){const r=await fetch(u,o),j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.error||`伺服器回應異常（${r.status}）`);return j}
 function fill(sel,groups,val){
   sel.replaceChildren(...groups.filter(([, ,n])=>n.length).map(([lab,dir,names])=>{
     const g=el('optgroup');g.label=lab;
@@ -90,7 +90,7 @@ async function refresh(pick){
   const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
   // 選定的原始版記在這個瀏覽器；檔案已不在就回到自動
   $('a').value=localStorage.getItem('base')||'auto';if(!$('a').value)$('a').value='auto';
-  if(!docs.contracts.length){hint('還沒有合約。把 .docx 拖進視窗，或按「加入合約」。');seq++;rows=[];secs=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren();return}
+  if(!docs.contracts.length){hint('還沒有合約。把 .docx 拖進視窗，或按「加入合約」。');seq++;rows=[];secs=[];risk=[];cases=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren();return}
   await suggest();
 }
 async function suggest(){
@@ -113,7 +113,11 @@ async function run(msg=''){
 function pick(label,opts,val,fn){const s=el('select');s.setAttribute('aria-label',label);s.style.width='auto';
   s.append(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));s.value=val;s.onchange=()=>fn(s.value);return s}
 function bar(){
-  const q=el('input');q.type='search';q.id='q';q.placeholder='搜尋條文';q.setAttribute('aria-label','搜尋條文');q.oninput=draw;
+  const q=el('input');q.type='search';q.id='q';q.placeholder='搜尋條文';q.setAttribute('aria-label','搜尋條文');
+  let timer,ime=false;
+  const sched=()=>{clearTimeout(timer);timer=setTimeout(draw,120)};
+  q.oncompositionstart=()=>{ime=true};q.oncompositionend=()=>{ime=false;sched()};
+  q.oninput=()=>{if(!ime)sched()};
   const csv=el('button',null,'匯出 CSV');csv.onclick=exportCsv;
   const pr=el('button',null,'列印');pr.onclick=()=>print();
   const kinds=[...KINDS,'判決提醒'].map(k=>{const l=el('label'),c=el('input');c.type='checkbox';c.checked=show.has(k);
@@ -124,9 +128,9 @@ function bar(){
     ...(mode=='para'?[...kinds,q,csv]:mode=='sec'?[]:[csv]),pr);
   $('bar').hidden=false;
 }
-const query=()=>$('q')?$('q').value.trim():'';
+const query=()=>$('q')?$('q').value.trim().toLowerCase():'';
 const warned=r=>!!(r.cases&&r.cases.length);
-const hit=(r,q)=>(show.has(r.status)||show.has('判決提醒')&&warned(r))&&(!q||(r.a+r.b+r.sec+r.notes).includes(q));
+const hit=(r,q)=>(show.has(r.status)||show.has('判決提醒')&&warned(r))&&(!q||`${r.sec}\n${r.a}\n${r.b}\n${r.notes.join(' ')}\n${(r.judge||[]).map(j=>j.join(' ')).join(' ')}\n${(r.cases||[]).map(i=>cases[i].reason).join(' ')}`.toLowerCase().includes(q));
 const visible=()=>rows.filter(r=>hit(r,query()));
 function cell(kind,label,parts){
   const c=el('div','c '+kind);if(kind=='empty')return c;
@@ -184,11 +188,13 @@ function drawPara(){
   return out.length?out:[el('p','none','沒有符合條件的條文。')];
 }
 function drawSec(){
-  const out=[],miss=secs.filter(s=>!s.b),extra=secs.filter(s=>!s.a),both=secs.filter(s=>s.a&&s.b);
-  const list=(t,xs,k)=>{if(!xs.length)return;out.push(el('h2',null,`${t}（${xs.length}）`));const u=el('ul','miss');u.append(...xs.map(s=>el('li',null,s[k])));out.push(u)};
+  const out=[],miss=secs.filter(s=>!s.b),extra=secs.filter(s=>!s.a),both=secs.filter(s=>s.a&&s.b),all=[...both,...extra,...miss];
+  const ids=new Map(all.map((s,i)=>[s,'sec-'+i]));
+  const list=(t,xs,k)=>{if(!xs.length)return;out.push(el('h2',null,`${t}（${xs.length}）`));const u=el('ul','miss');
+    u.append(...xs.map(s=>{const li=el('li'),a=el('a',null,s[k]);a.href='#'+ids.get(s);li.append(a);return li}));out.push(u)};
   list('範本有、合約找不到對應的條',miss,'a');list('合約獨有的條',extra,'b');
-  for(const s of [...both,...extra,...miss]){
-    const h=el('h2',null,(s.b||s.a)+' ');h.append(el('small',null,s.a&&s.b?`對應原始版「${s.a}」`:s.b?'合約獨有':'合約沒有對應'));
+  for(const s of all){
+    const h=el('h2',null,(s.b||s.a)+' ');h.id=ids.get(s);h.append(el('small',null,s.a&&s.b?`對應原始版「${s.a}」`:s.b?'合約獨有':'合約沒有對應'));
     const rowsOf=()=>Array.from({length:Math.max(s.pa.length,s.pb.length)},(_,i)=>{const d=el('div','row'),x=s.pa[i],y=s.pb[i];
       d.append(x?cell(x[2]?'':'minus',x[0],[x[1]]):cell('empty'),y?cell(y[2]?'':'plus',y[0],[y[1]]):cell('empty'));return d});
     const box=el('div','file');box.append(...(Math.max(s.pa.length,s.pb.length)>12||!s.b?[fold([0],`⋯ 展開條文（原始版 ${s.pa.length} 段、合約 ${s.pb.length} 段）`,()=>{const f=document.createDocumentFragment();f.append(...rowsOf());return f})]:rowsOf()));
@@ -222,11 +228,11 @@ function drawRisk(){
 }
 function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():mode=='case'?drawCase():drawPara()))}
 function exportCsv(){
-  const c=s=>{s=String(s);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const c=s=>{s=String(s);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；'),(r.cases||[]).map(i=>`${cases[i].reason}（${cases[i].refs.map(x=>x[0]).join('、')}）`).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷','判決提醒'],R=mode=='risk';
   const t=R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
-  a.download=$('b').selectedOptions[0].textContent+({risk:'_風險條款.csv',case:'_判決提醒.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  a.download=($('b').selectedOptions[0]?.textContent||'contract')+({risk:'_風險條款.csv',case:'_判決提醒.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 async function upload(files){
   let last,err=[];

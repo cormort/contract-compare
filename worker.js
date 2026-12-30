@@ -8,7 +8,7 @@ const idb = new Promise((ok, no) => {
 });
 const store = async (mode, fn) => {
   const t = (await idb).transaction('contracts', mode), r = fn(t.objectStore('contracts'));
-  return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); });
+  return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error || r.error); });
 };
 
 const ready = (async () => {
@@ -45,11 +45,15 @@ def call(path, q):
     elif path == "/api/suggest":
         n, s = best_template(get(q["doc"]), {n: get("templates/" + n) for n in names("templates")})
         out = {"name": n, "score": s}
-    else:
+    elif path == "/api/compare":
         out = report(get(q["a"]), get(q["b"]))
+    else:
+        raise ValueError("不支援的請求")
     return json.dumps(out, ensure_ascii=False)
 
 def add(name, data):
+    if not name or "/" in name or "\\\\" in name or name.startswith((".", "~")):
+        raise ValueError("檔名無效")
     if not name.lower().endswith(".docx"):
         raise ValueError("網頁版只支援 .docx；.doc、.odt 請先用 Word 另存成 .docx")
     if "contracts/" + name in texts:
@@ -65,22 +69,23 @@ def put(name, text):
 def drop(name):
     texts.pop("contracts/" + name, None)
 `);
-  const g = n => py.globals.get(n);
+  // 快取 PyProxy，避免每次呼叫 py.globals.get() 洩漏記憶體
+  const fns = Object.fromEntries(['call', 'add', 'put', 'drop'].map(n => [n, py.globals.get(n)]));
   const keys = await store('readonly', s => s.getAllKeys()), vals = await store('readonly', s => s.getAll());
-  keys.forEach((k, i) => g('put')(k, vals[i]));
-  return g;
+  keys.forEach((k, i) => fns.put(k, vals[i]));
+  return fns;
 })();
 
 onmessage = async ({ data: { id, path, q, file } }) => {
   try {
-    const g = await ready;
+    const fns = await ready;
     let out;
     if (path == '/api/upload') {
-      const text = g('add')(q.name, new Uint8Array(await file.arrayBuffer()));
-      await store('readwrite', s => s.put(text, q.name)); g('put')(q.name, text); out = { name: q.name };
+      const text = fns.add(q.name, new Uint8Array(await file.arrayBuffer()));
+      await store('readwrite', s => s.put(text, q.name)); fns.put(q.name, text); out = { name: q.name };
     } else if (path == '/api/remove') {
-      await store('readwrite', s => s.delete(q.name)); g('drop')(q.name); out = {};
-    } else out = JSON.parse(g('call')(path, JSON.stringify(q)));
+      await store('readwrite', s => s.delete(q.name)); fns.drop(q.name); out = {};
+    } else out = JSON.parse(fns.call(path, JSON.stringify(q)));
     postMessage({ id, out });
   } catch (e) {
     // Python 例外只留最後一行的訊息

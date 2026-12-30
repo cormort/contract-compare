@@ -65,9 +65,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/docs":
             self.reply(200, {f: [p.name for p in docs(f)] for f in ("templates", "contracts")})
         elif path == "/api/suggest":  # 最像的工程會範本版本
+            if "doc" not in q:
+                raise ValueError("缺少 doc 參數")
             name, score = best_template(load(find(q["doc"])), {p.name: load(p) for p in docs("templates")})
             self.reply(200, {"name": name, "score": score})
         elif path == "/api/compare":
+            if "a" not in q or "b" not in q:
+                raise ValueError("缺少比對檔案參數")
             self.reply(200, report(load(find(q["a"])), load(find(q["b"]))))
         else:
             self.reply(404, {"error": "not found"})
@@ -75,8 +79,9 @@ class Handler(BaseHTTPRequestHandler):
     def post(self, path, q):
         if path != "/api/upload" or self.headers.get("X-Upload") != "1":  # 自訂標頭：跨站表單送不出來
             return self.reply(403, {"error": "forbidden"})
-        name = pathlib.PurePath(q["name"].replace("\\", "/")).name
-        if pathlib.PurePath(name).suffix.lower() not in EXTS or name.startswith((".", "~")):
+        raw_name = q.get("name", "")
+        name = pathlib.PurePath(raw_name.replace("\\", "/")).name
+        if not name or pathlib.PurePath(name).suffix.lower() not in EXTS or name.startswith((".", "~")):
             raise ValueError("只支援 .docx、.doc、.odt")
         size = int(self.headers.get("Content-Length", 0))
         if not 0 < size <= MAX_UPLOAD:
@@ -93,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             if not load(dest):
                 raise ValueError("讀不到文字（可能是掃描圖片）")
         except Exception:
-            dest.unlink()
+            dest.unlink(missing_ok=True)
             raise
         self.reply(200, {"name": name})
 
@@ -110,3 +115,5 @@ if __name__ == "__main__":
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.server_close()

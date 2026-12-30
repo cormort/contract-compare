@@ -1,6 +1,7 @@
 """下載工程會契約範本歷次全文（.odt）到 templates/（已存在的略過），再打包成網頁版用的 templates.zip。
 新版發布時：到 https://www.pcc.gov.tw/content/list?eid=4580 找該範本，把 fpath 參數加進下表。"""
 import base64
+import os
 import pathlib
 import urllib.parse
 import urllib.request
@@ -35,11 +36,15 @@ if __name__ == "__main__":
             fpath = base64.b64encode(f"article/{num}.odt".encode()).decode()
             url = "https://www.pcc.gov.tw/downloadFile?" + urllib.parse.urlencode({"fpath": fpath, "sname": dest.name})
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            data = urllib.request.urlopen(req, timeout=60).read()
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
             if data[:2] != b"PK":
                 raise SystemExit(f"{dest.name}: 下載內容不是 odt")
             dest.write_bytes(data)
             print(dest.name, len(data))
-    with zipfile.ZipFile(out.parent / "templates.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    zip_dest = out.parent / "templates.zip"
+    zip_tmp = out.parent / "templates.zip.tmp"
+    with zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(out.glob("*.odt")):
             z.writestr(zipfile.ZipInfo(p.stem + ".txt"), to_text(p), zipfile.ZIP_DEFLATED)
+    os.replace(zip_tmp, zip_dest)

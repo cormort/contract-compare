@@ -8,6 +8,9 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 SKIP = {W + "del", W + "moveFrom", W + "instrText", W + "pPr", W + "rPr", MC + "Fallback"}
 DIGITS = "零一二三四五六七八九"
+LEGAL_MAP = str.maketrans("一二三四五六七八九十百", "壹貳參肆伍陸柒捌玖拾佰")
+CHINESE_FMT_RE = re.compile(r"(?i)counting|ideographDigital|koreanDigital2")
+PCT_RE = re.compile(r"%(\d)")
 
 
 def val(el, path, default=None):
@@ -16,6 +19,8 @@ def val(el, path, default=None):
 
 
 def chinese(n):
+    if n < 0 or n >= 1000:
+        return str(n)
     if n >= 100:
         rest = n % 100
         return DIGITS[n // 100] + "百" + ("" if not rest else ("零" if rest < 10 else "一" if rest < 20 else "") + chinese(rest))
@@ -25,27 +30,30 @@ def chinese(n):
 
 
 def roman(n):
-    out = ""
+    if n <= 0:
+        return str(n)
+    out = []
     for v, s in ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"),
                  (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
-        out += s * (n // v)
-        n %= v
-    return out
+        if n >= v:
+            out.append(s * (n // v))
+            n %= v
+    return "".join(out)
 
 
 def number(n, fmt):
     if fmt in ("none", "bullet"):
         return ""
     if fmt == "ideographLegalTraditional":
-        return chinese(n).translate(str.maketrans("一二三四五六七八九十百", "壹貳參肆伍陸柒捌玖拾佰"))
-    if re.search("(?i)counting|ideographDigital|koreanDigital2", fmt):
+        return chinese(n).translate(LEGAL_MAP)
+    if CHINESE_FMT_RE.search(fmt):
         return chinese(n)
-    if fmt == "ideographTraditional" and n <= 10:
+    if fmt == "ideographTraditional" and 1 <= n <= 10:
         return "甲乙丙丁戊己庚辛壬癸"[n - 1]
-    if fmt in ("upperLetter", "lowerLetter"):
+    if fmt in ("upperLetter", "lowerLetter") and n >= 1:
         s = chr(97 + (n - 1) % 26) * ((n - 1) // 26 + 1)
         return s.upper() if fmt[0] == "u" else s
-    if fmt in ("upperRoman", "lowerRoman"):
+    if fmt in ("upperRoman", "lowerRoman") and n >= 1:
         return roman(n).upper() if fmt[0] == "u" else roman(n)
     return str(n)
 
@@ -59,33 +67,47 @@ class Numbering:
         self.abstract = {a.get(W + "abstractNumId"): a for a in root.iter(W + "abstractNum")}
         self.nums = {n.get(W + "numId"): n for n in root.iter(W + "num")}
         self.count, self.started = {}, set()
+        self._style_cache, self._levels_cache = {}, {}
 
     def style_num(self, sid):
         """樣式（含上層樣式）帶的編號。"""
+        if sid in self._style_cache:
+            return self._style_cache[sid]
         num = lvl = None
+        cur = sid
         for _ in range(20):
-            s = self.styles.get(sid)
+            s = self.styles.get(cur)
             if s is None:
                 break
             num = num or val(s, f"{W}pPr/{W}numPr/{W}numId")
             lvl = lvl or val(s, f"{W}pPr/{W}numPr/{W}ilvl")
-            sid = val(s, W + "basedOn")
-        return num, lvl
+            cur = val(s, W + "basedOn")
+        res = (num, lvl)
+        self._style_cache[sid] = res
+        return res
 
-    def levels(self, num_id):
+    def levels(self, num_id, seen=None):
+        if num_id in self._levels_cache:
+            return self._levels_cache[num_id]
+        seen = set() if seen is None else seen
+        seen.add(num_id)
         n = self.nums.get(num_id)
         aid = val(n, W + "abstractNumId")
         a = self.abstract.get(aid)
         link = val(a, W + "numStyleLink")
         if link:
             other = self.style_num(link)[0]
-            if other and other != num_id:
-                return self.levels(other)
+            if other and other not in seen:
+                res = self.levels(other, seen)
+                self._levels_cache[num_id] = res
+                return res
         lv = {l.get(W + "ilvl"): l for l in a.iter(W + "lvl")} if a is not None else {}
         for o in n.iter(W + "lvlOverride") if n is not None else ():
             if o.find(W + "lvl") is not None:
                 lv[o.get(W + "ilvl")] = o.find(W + "lvl")
-        return aid, lv
+        res = (aid, lv)
+        self._levels_cache[num_id] = res
+        return res
 
     def label(self, p):
         ppr = p.find(W + "pPr")
@@ -100,14 +122,28 @@ class Numbering:
             lvl = next((k for k, l in lv.items() if val(l, W + "pStyle") == sid), "0")
         if lvl not in lv:
             return ""
-        i, count = int(lvl), self.count.setdefault(aid, {})
+        try:
+            i = int(lvl)
+        except ValueError:
+            return ""
+        count = self.count.setdefault(aid, {})
         if num not in self.started:  # 新的編號清單指定從頭起算
             self.started.add(num)
             for o in self.nums[num].iter(W + "lvlOverride"):
-                start = val(o, W + "startOverride")
-                if start:
-                    count[int(o.get(W + "ilvl"))] = int(start) - 1
-        start = lambda k: int(val(lv.get(str(k)), W + "start", "1"))
+                start_ov = val(o, W + "startOverride")
+                ilvl_ov = o.get(W + "ilvl")
+                if start_ov and ilvl_ov is not None:
+                    try:
+                        count[int(ilvl_ov)] = int(start_ov) - 1
+                    except ValueError:
+                        pass
+
+        def start(k):
+            try:
+                return int(val(lv.get(str(k)), W + "start", "1"))
+            except ValueError:
+                return 1
+
         count[i] = count.get(i, start(i) - 1) + 1
         for k in [k for k in count if k > i]:
             del count[k]
@@ -120,45 +156,54 @@ class Numbering:
             f = val(lv.get(str(k)), W + "numFmt", "decimal")
             legal = lv[lvl].find(W + "isLgl") is not None and k != i
             return number(count.setdefault(k, start(k)), "decimal" if legal else f)
-        text = re.sub(r"%(\d)", sub, val(lv[lvl], W + "lvlText", ""))
+        text = PCT_RE.sub(sub, val(lv[lvl], W + "lvlText", ""))
         return text + " " if text else ""
 
 
 def docx_text(data):
     try:
-        z = zipfile.ZipFile(io.BytesIO(data))
-        xml = lambda n: ET.fromstring(z.read(n)) if n in z.namelist() else None
-        body = xml("word/document.xml").find(W + "body")
-        numbering = Numbering(xml("word/numbering.xml"), xml("word/styles.xml"))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = set(z.namelist())
+            xml = lambda n: ET.fromstring(z.read(n)) if n in names else None
+            doc = xml("word/document.xml")
+            body = doc.find(W + "body") if doc is not None else None
+            if body is None:
+                raise ValueError("檔案損壞、有密碼，或不是真正的 .docx")
+            numbering = Numbering(xml("word/numbering.xml"), xml("word/styles.xml"))
     except (zipfile.BadZipFile, ET.ParseError, AttributeError, RuntimeError):
         raise ValueError("檔案損壞、有密碼，或不是真正的 .docx") from None
-    lines = []
 
     def runs(el, boxes):
-        out = ""
+        parts = []
         for c in el:
             t = c.tag
             if t in SKIP:
                 continue
             if t == W + "t":
-                out += c.text or ""
+                if c.text:
+                    parts.append(c.text)
             elif t in (W + "tab", W + "ptab"):
-                out += "\t"
+                parts.append("\t")
             elif t in (W + "br", W + "cr"):
-                out += "\n" if c.get(W + "type", "textWrapping") == "textWrapping" else ""
+                if c.get(W + "type", "textWrapping") == "textWrapping":
+                    parts.append("\n")
             elif t == W + "noBreakHyphen":
-                out += "-"
+                parts.append("-")
             elif t == W + "sym":
-                code = int(c.get(W + "char", "0"), 16)
-                out += chr(code if code >= 0xF000 or code > 0xFF else code + 0xF000)
+                try:
+                    code = int(c.get(W + "char") or "0", 16)
+                except ValueError:
+                    code = 0
+                if code:
+                    parts.append(chr(code if code >= 0xF000 or code > 0xFF else code + 0xF000))
             elif t == W + "checkBox":  # 舊式表單核取方塊
                 on = val(c, W + "checked", val(c, W + "default", "0"))
-                out += "□" if on in ("0", "false") else "■"
+                parts.append("□" if on in ("0", "false") else "■")
             elif t == W + "txbxContent":
                 boxes.append(c)
             else:
-                out += runs(c, boxes)
-        return out
+                parts.append(runs(c, boxes))
+        return "".join(parts)
 
     def para(p):
         boxes = []
