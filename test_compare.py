@@ -4,7 +4,7 @@ import io
 import json
 import zipfile
 
-from compare import ROOT, best_template, compare, fill_match, judge, load, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
+from compare import ROOT, best_template, compare, fill_match, judge, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
 from docx_text import chinese, docx_text, number
 
 T = ROOT / "templates"
@@ -158,6 +158,20 @@ assert "審查" in got["以為機關看過就沒責任"] and "偽造或變造" i
 assert sum(bool(r["cases"]) for r in same["rows"]) < 45, "提醒太多等於沒提醒"
 cut = report(A, [p for p in A if "不因機關" not in p["key"]])
 assert "以為機關看過就沒責任" not in {cut["cases"][i]["reason"] for r in cut["rows"] for i in r.get("cases", [])}
+# 機關重點：主計、政風都要有；有設關鍵詞的，在勞務範本裡要找得到條文，也不可過寬
+hits = collections.Counter(i for r in same["rows"] for i in r["agency"])
+assert {x["unit"] for x in same["agency"]} == {"主計", "政風"}
+assert all(1 <= hits[i] <= 20 for i, x in enumerate(same["agency"]) if x["clause"]), hits
+assert not any(hits[i] for i, x in enumerate(same["agency"]) if not x["clause"])
+bribe = next(i for i, x in enumerate(same["agency"]) if "不正利益" in x["title"])
+cut = report(A, [p for p in A if "不正利益" not in p["key"]])
+assert hits[bribe] and not any(bribe in r.get("agency", []) for r in cut["rows"])
+for bad in ("主計 | 甲 | 乙 | 丙 | -", "主計 | 甲 | 乙 | 丙 | - | 會計法 100", "主計 | 甲 |  | 丙 | - | 會計法 100@T0030001,100"):
+    try:
+        load_agency(bad)
+    except ValueError:
+        continue
+    raise SystemExit("機關重點格式錯誤沒有被擋下")
 J = json.loads((ROOT / "judgments.json").read_text("utf-8"))  # 判決整理頁的資料；提醒引用的判決都要在裡面，且確實是廠商輸
 names = {d["id"]: d for d in J}
 assert len(names) == len(J) and {d["result"] for d in J} == {"廠商勝訴", "一部勝訴", "廠商敗訴", "大部分敗訴"}

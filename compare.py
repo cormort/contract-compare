@@ -579,6 +579,25 @@ def load_cases(text):
 CASES = load_cases((ROOT / "cases.txt").read_text("utf-8"))
 
 
+def load_agency(text):
+    """機關重點（格式見 agency.txt）→ [{unit, title, look, prep, refs: [[法規與條號, 代碼, 條號]], pat}]；沒有對應條文的 pat 為 None。"""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        f = [x.strip() for x in line.split("|")]
+        refs = [re.fullmatch(r"\s*([^@]+)@([A-Z]\d{7}),(\d+(?:-\d+)?)\s*", x) for x in f[-1].split(";")]
+        terms = [w.strip() for w in f[4].split(",") if w.strip()] if len(f) == 6 else []
+        if not all(f) or not terms or not all(refs):
+            raise ValueError(f"agency.txt 第 {n} 行格式不對：{line}")
+        out.append({"unit": f[0], "title": f[1], "look": f[2], "prep": f[3], "refs": [list(m.groups()) for m in refs],
+                    "pat": None if terms == ["-"] else re.compile("|".join(map(_phrase, terms)))})
+    return out
+
+
+AGENCY = load_agency((ROOT / "agency.txt").read_text("utf-8"))
+
+
 def best_template(con, templates):
     """templates: {檔名: 段落}。→ (檔名, 相似度)；跟哪份都不像時，分數沒有意義，用勞務採購最新版。"""
     if not templates:
@@ -595,8 +614,10 @@ def report(a, b):
         if r["j"] is not None:  # 判決提醒看合約現有的條文，與範本相同也要標
             m = b[r["j"]]["m"].replace(B, "")
             r["cases"] = [i for i, c in enumerate(CASES) if c["pat"].search(m)]
+            r["agency"] = [i for i, c in enumerate(AGENCY) if c["pat"] and c["pat"].search(m)]
         # 整份差很多時，範本條文幾乎都「刪除」，逐段判斷沒有意義，只看合約自己的條文
         if r["status"] in ("修改", "填空", "新增") or r["status"] == "刪除" and score >= 0.4:
             r["judge"] = judge(a[r["i"]]["m"] if r["i"] is not None else "", b[r["j"]]["m"] if r["j"] is not None else "")
     return {"score": score, "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows),
-            "cases": [{k: c[k] for k in ("reason", "tip", "refs", "checks")} for c in CASES]}
+            "cases": [{k: c[k] for k in ("reason", "tip", "refs", "checks")} for c in CASES],
+            "agency": [{k: c[k] for k in ("unit", "title", "look", "prep", "refs")} | {"clause": bool(c["pat"])} for c in AGENCY]}
