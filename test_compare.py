@@ -3,7 +3,7 @@ import collections
 import io
 import zipfile
 
-from compare import ROOT, best_template, compare, load, parse, sections, to_text
+from compare import ROOT, best_template, compare, load, parse, report, sections, to_text
 from docx_text import chinese, docx_text
 
 T = ROOT / "templates"
@@ -82,6 +82,26 @@ sw = parse(text.replace("機關", "甲方").replace("廠商", "乙方"))
 assert sum(r["status"] != "相同" for r in compare(A, sw)) <= 2
 assert any("甲方" in p["text"] for p in sw)
 assert parse("得標廠商（以下簡稱甲方）與機關（以下簡稱乙方）\n甲方應交付")[1]["m"] == "廠商應交付"
+
+# 風險條款：改了違約金比率與上限、選了責任上限、刪掉保密條款，都要歸到對的類別並附兩邊原文
+lines = text.split("\n")
+cap = next(i for i, l in enumerate(lines) if "損害賠償金額上限為" in l)
+secret = next(i for i, l in enumerate(lines) if "保密" in l and "。" in l and len(l) > 30)
+mod = lines[:]
+assert "契約價金總額" in mod[cap + 1] and "□" in mod[cap + 1]
+mod[cap + 1] = mod[cap + 1].replace("□", "■")
+rate = next(i for i, l in enumerate(lines) if "逾期違約金，以日為單位" in l or "逾期違約金,以日為單位" in l)
+mod[rate] = mod[rate].replace("為1‰", "為5‰")
+assert mod[rate] != lines[rate]
+del mod[secret]
+rep = report(parse(text), parse("\n".join(mod)))
+got = {k["name"]: [rep["rows"][n] for n in k["rows"] if rep["rows"][n]["status"] != "相同"] for k in rep["risks"]}
+assert any(x["status"] == "修改" and "1‰" in x["a"] and "5‰" in x["b"] for x in got["違約金"])
+assert [x["notes"] for x in got["責任上限與損害賠償"]] == [["勾選：契約價金總額。"]], got["責任上限與損害賠償"]
+assert [x["status"] for x in got["保密與個資"]] == ["刪除"] and got["保密與個資"][0]["a"]
+# 自擬合約：條名就能看出類別的條文要抓到；沒寫的類別要是 0 段
+tags = {k["name"]: k["b"] for k in report(A, parse(own))["risks"]}
+assert {k for k, v in tags.items() if not v} == {"責任上限與損害賠償", "智慧財產權", "轉包分包"}, tags
 
 # Word 讀取：追蹤修訂（刪除的拿掉、插入的留著）、自動編號、獨立一格的勾選框
 P = lambda x, lvl=None: "<w:p>" + (f'<w:pPr><w:numPr><w:ilvl w:val="{lvl}"/><w:numId w:val="1"/></w:numPr></w:pPr>' if lvl is not None else "") + x + "</w:p>"

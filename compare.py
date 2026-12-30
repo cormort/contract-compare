@@ -257,16 +257,17 @@ def compare(A, B_):
         else:
             deleted_after.setdefault(last, []).append(i)
 
-    def row(status, a=None, b=None, notes=(), diff=None):
+    def row(status, i=None, j=None, notes=(), diff=None):
+        a, b = None if i is None else A[i], None if j is None else B_[j]
         p = b or a
-        return {"status": status, "sec": p["sec"], "notes": list(notes), "diff": diff,
+        return {"status": status, "i": i, "j": j, "sec": p["sec"], "notes": list(notes), "diff": diff,
                 "la": a["label"] if a else "", "lb": b["label"] if b else "",
                 "a": a["text"] if a else "", "b": b["text"] if b else ""}
 
-    rows = [row("刪除", A[i]) for i in deleted_after.get(-1, [])]
+    rows = [row("刪除", i) for i in deleted_after.get(-1, [])]
     for j, b in enumerate(B_):
         if j not in pair:
-            rows.append(row("新增", None, b))
+            rows.append(row("新增", None, j))
         else:
             a = A[pair[j]]
             f = fill_match(a["m"], b["m"])
@@ -282,8 +283,8 @@ def compare(A, B_):
             if ta != tb and difflib.SequenceMatcher(None, ta, tb).ratio() < 0.5 and len(a["key"]) >= 10:
                 notes.append(f"移動：原在「{a['sec']}」")
                 status = "移動" if status == "相同" else status
-            rows.append(row(status, a, b, notes, inline(a, b) if status in ("修改", "填空") else None))
-        rows += [row("刪除", A[i]) for i in deleted_after.get(j, [])]
+            rows.append(row(status, pair[j], j, notes, inline(a, b) if status in ("修改", "填空") else None))
+        rows += [row("刪除", i) for i in deleted_after.get(j, [])]
     return rows
 
 
@@ -344,6 +345,51 @@ def sections(A, B_):
                    "pb": show(gb[j], keys_a)} for j in gb]
 
 
+# 風險條款分類：（名稱, 條名樣式, 條文樣式）。條名符合時整條都算；條文比對的是統一稱謂後的字串
+RISKS = [(n, re.compile(t), re.compile(k)) for n, t, k in (
+    ("違約金", "遲延|逾期|罰則|罰款|違約", "違約金|罰款|罰金|計罰|扣罰|每逾|(?:逾期|遲延|每日).{0,20}(?:[千百]分之|‰)"),
+    ("責任上限與損害賠償", "賠償|責任(?:上限|限制)", "賠償|所失利益|追償|責任.{0,10}(?:上限|為限)|(?:一切|全部|完全|無限|連帶).{0,6}責任|責任.{0,40}(?:減少|減輕|免除)"),
+    ("終止解除", "終止|解除|解約", "終止|解除|解約|暫停執行|暫停履約"),
+    ("智慧財產權", "智慧財產|著作|權利歸屬", "智慧財產|著作|專利|商標|營業秘密"),
+    ("保密與個資", "保密|機密|個人資料|個資", "保密|機密|洩漏|個人資料|個資"),
+    ("轉包分包", "轉包|分包|複委託", "轉包|分包|複委託|再委託"),
+    ("付款與扣款", "付款|請款|支付|給付條件", "付款|請款|扣抵|扣款|減價|暫停給付"))]
+
+
+def risk_tags(P):
+    """每段屬於哪些風險類別 → [set(RISKS 索引)]。以「:」帶出細目的段落，細目跟著算同一類。"""
+    out, parents, sec = [], [], None  # parents: [(編號, 類別)]，有細目的上層
+    for p in P:
+        if p["sec"] != sec:
+            sec, parents, last = p["sec"], [], ""
+        label = p["label"]
+        if label:
+            last = label
+            parents = [x for x in parents if label != x[0] and label.startswith(x[0])]
+        else:  # 沒有編號的段落接在前一個編號底下
+            parents = [x for x in parents if last.startswith(x[0])]
+        tags = {i for i, (_, t, k) in enumerate(RISKS) if t.search(_title(sec)) or k.search(p["key"])}
+        tags = tags.union(*(x[1] for x in parents))
+        lead = re.search(r"[^。]*$", p["key"])[0]  # 帶出細目的那一句；前面幾句提到別類的詞不往下傳
+        lead = lead if re.search(r":(?:\([^()]*\))?$", lead) else ""
+        down = {i for i, (_, _, k) in enumerate(RISKS) if k.search(lead)}
+        if down and label and not ATTACH_RE.match(sec):  # 附件的作業流程層層用「:」帶出，傳下去全是雜訊
+            parents.append((label, down))
+        out.append(tags)
+    return out
+
+
+def risks(A, B_, rows):
+    """→ [{name, a, b, rows}]：a、b 為兩邊這類條款的段數，rows 為 compare() 結果的索引。"""
+    ta, tb = risk_tags(A), risk_tags(B_)
+    out = [{"name": n, "a": sum(i in t for t in ta), "b": sum(i in t for t in tb), "rows": []}
+           for i, (n, _, _) in enumerate(RISKS)]
+    for n, r in enumerate(rows):
+        for i in (ta[r["i"]] if r["i"] is not None else set()) | (tb[r["j"]] if r["j"] is not None else set()):
+            out[i]["rows"].append(n)
+    return out
+
+
 def best_template(con, templates):
     """templates: {檔名: 段落}。→ (檔名, 相似度)；跟哪份都不像時，分數沒有意義，用勞務採購最新版。"""
     score, name = max((similarity(p, con), n) for n, p in templates.items())
@@ -353,4 +399,5 @@ def best_template(con, templates):
 
 
 def report(a, b):
-    return {"score": similarity(a, b), "rows": compare(a, b), "sections": sections(a, b)}
+    rows = compare(a, b)
+    return {"score": similarity(a, b), "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows)}
