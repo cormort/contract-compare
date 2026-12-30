@@ -4,7 +4,7 @@ import io
 import json
 import zipfile
 
-from compare import ROOT, best_template, compare, fill_match, judge, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
+from compare import ROOT, best_template, compare, fill_match, inline, judge, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
 from docx_text import chinese, docx_text, number
 
 T = ROOT / "templates"
@@ -241,4 +241,62 @@ for bad in (b"junk", empty_doc.getvalue()):
         raise SystemExit("壞檔沒有被擋下")
     except ValueError:
         pass
+# 新比對引擎：多空格含逗號／重複字回溯、詞元級 diff、條名微調仍配對填空、拆段／合段、保序 DP
+assert fill_match("金額\0元，說明\0。", "金額1,000,000元，說明含逗號，測試。") == (["1,000,000", "含逗號，測試"], [])
+assert fill_match("自\0年\0月起", "自114年3月起") == (["114", "3"], [])
+assert fill_match("方式\0(由機關擇一)", "方式分期給付") == (["分期給付"], ["(由機關擇一)"])
+
+# inline 不拆斷數字 token，且合併夾在改動間的極短虛字
+pa, pb = parse("第一條 價金\n廠商應於15%範圍內給付，並負損害賠償之責。")[1], parse("第一條 價金\n廠商應於25%範圍內給付，並負損害賠償之責。")[1]
+diff_num = [d for d in compare([pa], [pb])[0]["diff"] if d[0] == "change"]
+assert diff_num == [["change", "15%", "25%"]], diff_num
+pa2, pb2 = parse("第一條 責任\n甲方應賠償乙方之損失，並支付違約金。")[1], parse("第一條 責任\n甲方不負賠償之責，且免計違約金。")[1]
+assert sum(1 for d in inline(pa2, pb2) if d[0] == "change") <= 2
+
+# 條名微調（遲延履約 → 逾期罰則）：條內填空仍應配對成功且不誤標為「移動」
+tpl_ren = parse("第十三條 遲延履約\n(一)逾期違約金每日依契約價金總額____‰計算。\n(二)逾期違約金以契約價金總額20%為上限。")
+con_ren = parse("第十三條 逾期罰則\n(一)逾期違約金每日依契約價金總額1‰計算。\n(二)逾期違約金以契約價金總額20%為上限。")
+ren_rows = [r for r in compare(tpl_ren, con_ren) if r["lb"]]
+assert [r["status"] for r in ren_rows] == ["填空", "相同"], ren_rows
+assert not any("移動" in n for r in ren_rows for n in r["notes"])
+
+# 拆段（1-to-2）與合段（2-to-1）偵測
+tpl_sp = parse("第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。但因預算未完成立法程序者，不在此限。")
+con_sp = parse("第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。\n但因預算未完成立法程序者，不在此限。")
+sp_rows = compare(tpl_sp, con_sp)
+assert any(any("拆段" in n for n in r["notes"]) for r in sp_rows), sp_rows
+mg_rows = compare(con_sp, tpl_sp)
+assert any(any("合段" in n for n in r["notes"]) for r in mg_rows), mg_rows
+
+# 同條相似多款保序 DP 不交叉錯配
+tpl_ord = parse("第一條 付款\n(一)第一期於簽約後三十日內交付工作計畫書並給付價金百分之十。\n(二)第二期於期中審查通過後三十日內交付期中報告並給付價金百分之四十。\n(三)第三期於驗收合格後三十日內交付期末報告並給付價金百分之五十。")
+con_ord = parse("第一條 付款\n(一)第一期於簽約後十五日內交付工作計畫書並給付價金百分之十。\n(二)第二期於期中審查通過後十五日內交付期中報告並給付價金百分之四十。\n(三)第三期於驗收合格後十五日內交付期末報告並給付價金百分之五十。")
+ord_rows = [r for r in compare(tpl_ord, con_ord) if r["la"] and r["lb"]]
+assert [(r["la"], r["lb"]) for r in ord_rows] == [("(一)", "(一)"), ("(二)", "(二)"), ("(三)", "(三)")], ord_rows
+
+# judge 進階：單位換算（‰↔%、日曆天↔工作天、年↔月）、大寫／兩、多出無關數字 fallback、同段重複風險詞刪減
+EXTRA_CASES = [
+    ("逾期違約金每日依契約價金總額1‰計算。", "逾期違約金每日依契約價金總額1%計算。", "不利"),
+    ("機關於接到請款單據後15日曆天內付款。", "機關於接到請款單據後15工作天內付款。", "不利"),
+    ("本案保固期間為1年。", "本案保固期間為24月。", "不利"),
+    ("複驗以兩次為限。", "複驗以壹次為限。", "不利"),
+    ("機關於接到請款單據後15工作天內付款。", "機關於114年3月1日後，接到請款單據後30工作天內付款。", "不利"),
+    ("廠商得申請複驗，必要時得申請複驗。", "廠商得申請複驗。", "不利"),
+]
+for a, b, want in EXTRA_CASES:
+    assert say(a, b) == {want}, (a, b, say(a, b))
+    assert say(b, a) == {"有利"}, (b, a, say(b, a))
+
+# docx_text 解壓過大防護
+import docx_text as _dt
+old_lim = _dt.MAX_XML_BYTES
+_dt.MAX_XML_BYTES = 50
+try:
+    docx_text(buf.getvalue())
+    raise SystemExit("解壓過大沒有被擋下")
+except ValueError:
+    pass
+finally:
+    _dt.MAX_XML_BYTES = old_lim
+
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

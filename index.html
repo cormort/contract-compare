@@ -717,13 +717,20 @@ const hint=(t)=>$('hint').textContent=t;
 const WEB=!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)||new URLSearchParams(location.search).has('web');
 let worker,calls={},n=0;
 // 靜態網站會讓瀏覽器保留舊檔幾分鐘；加上時間避免新首頁配到舊程式（worker.js 裡的檔案用 no-cache 確認）
-if(WEB){worker=new Worker('worker.js?t='+Date.now(),{type:'module'});
-  worker.onmessage=({data:{id,out,error}})=>{const c=calls[id];if(!c)return;delete calls[id];error?c[1](Error(error)):c[0](out)};
-  worker.onerror=()=>{for(const c of Object.values(calls))c[1](Error('比對程式載入失敗，請確認網路可連到 cdn.jsdelivr.net 後重新整理。'));calls={}}}
+function startWorker(){
+  const w=new Worker('worker.js?t='+Date.now(),{type:'module'});
+  const fail=msg=>{if(worker===w)worker=null;for(const c of Object.values(calls))c[1](Error(msg));calls={}};
+  w.onmessage=({data:{id,out,error}})=>{const c=calls[id];if(!c)return;delete calls[id];error?c[1](Error(error)):c[0](out)};
+  w.onerror=()=>fail('比對程式載入失敗，請確認網路可連到 cdn.jsdelivr.net 後重試。');
+  w.onmessageerror=()=>fail('比對結果傳遞失敗，請重試。');
+  return worker=w;
+}
+if(WEB)startWorker();
 function api(u,o){
   if(!WEB)return http(u,o);
+  const w=worker||startWorker();
   const x=new URL(u,location.href);
-  return new Promise((ok,no)=>{calls[++n]=[ok,no];worker.postMessage({id:n,path:x.pathname,q:Object.fromEntries(x.searchParams),file:o&&o.body})});
+  return new Promise((ok,no)=>{calls[++n]=[ok,no];w.postMessage({id:n,path:x.pathname,q:Object.fromEntries(x.searchParams),file:o&&o.body})});
 }
 async function http(u,o){const r=await fetch(u,o),j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.error||`伺服器回應異常（${r.status}）`);return j}
 function fill(sel,groups,val){

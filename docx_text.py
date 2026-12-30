@@ -160,11 +160,21 @@ class Numbering:
         return text + " " if text else ""
 
 
+MAX_XML_BYTES = 50 * 1024 * 1024
+
+
 def docx_text(data):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = set(z.namelist())
-            xml = lambda n: ET.fromstring(z.read(n)) if n in names else None
+
+            def xml(n):
+                if n not in names:
+                    return None
+                if z.getinfo(n).file_size > MAX_XML_BYTES:
+                    raise ValueError("檔案內容異常過大，無法讀取")
+                return ET.fromstring(z.read(n))
+
             doc = xml("word/document.xml")
             body = doc.find(W + "body") if doc is not None else None
             if body is None:
