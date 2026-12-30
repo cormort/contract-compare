@@ -329,10 +329,22 @@ def compare(A, B_):
                 "la": a["label"] if a else "", "lb": b["label"] if b else "",
                 "a": a["text"] if a else "", "b": b["text"] if b else ""}
 
+    # 合約把同一段寫了好幾次（比範本多）的，之後只改一處就會前後矛盾；太短的和附件裡的多是表單用語，不算
+    n_a, same = collections.Counter(p["key"] for p in A), {}
+    for j, b in enumerate(B_):
+        if len(b["key"]) >= 10 and not ATTACH_RE.match(b["sec"]):
+            same.setdefault(b["key"], []).append(j)
+
+    def repeats(j):
+        js = same.get(B_[j]["key"], [])
+        if j not in js or len(js) <= max(1, n_a[B_[j]["key"]]):
+            return []
+        return ["重複：與" + "、".join("「" + (B_[k]["sec"] + " " + B_[k]["label"]).strip() + "」" for k in js if k != j) + "的條文相同"]
+
     rows = [row("刪除", i) for i in deleted_after.get(-1, [])]
     for j, b in enumerate(B_):
         if j not in pair:
-            rows.append(row("新增", None, j))
+            rows.append(row("新增", None, j, repeats(j)))
         else:
             a = A[pair[j]]
             f = fill_match(a["m"], b["m"])
@@ -344,6 +356,7 @@ def compare(A, B_):
                 notes += [f"填入：{x}" for x in f[0]] + [f"刪去說明：{x}" for x in f[1]]
             else:
                 status = "修改"
+                notes += repeats(j)
             ta, tb = _title(a["sec"]), _title(b["sec"])
             if ta != tb and difflib.SequenceMatcher(None, ta, tb).ratio() < 0.5 and len(a["key"]) >= 10:
                 notes.append(f"移動：原在「{a['sec']}」")

@@ -61,6 +61,14 @@ one("刪除", ("4.大比例尺圖者優於小比例尺圖者。\n", ""))
 line = "(六)契約所使用之度量衡單位，除另有規定者外，以法定度量衡單位為之。\n"
 r = one("移動", (line, ""), ("第六條  稅捐\n", "第六條  稅捐\n" + line))
 assert "第一條" in r["notes"][0]
+# 原處保留、別條又寫一次 → 新增並註明和哪一條重複；同條內換順序不提醒；太短的與附件裡的不註記
+r = one("新增", ("第六條  稅捐\n", "第六條  稅捐\n" + line))
+assert r["notes"] == ["重複：與「第一條 契約文件及效力 (六)」的條文相同"], r["notes"]
+assert not [r for r in compare(A, A[:3] + [A[4], A[3]] + A[5:]) if r["status"] != "相同"] and A[3]["sec"] == A[4]["sec"]
+assert [r["notes"] for r in edit(("第六條  稅捐\n", "第六條  稅捐\n(六)另行約定。\n(七)另行約定。\n"))] == [[], []]
+twice = "附件九 測試表\n(一)本表由機關與廠商共同確認後填寫。\n(二)本表由機關與廠商共同確認後填寫。\n"
+assert not any(x.startswith("重複") for r in compare(A, parse(text + "\n" + twice)) for x in r["notes"])
+assert any(x.startswith("重複") for r in compare(A, parse(text.replace("第六條  稅捐\n", "第六條  稅捐\n" + twice.split("\n", 1)[1], 1))) for x in r["notes"])
 # 每一段都要出現在結果裡，不可漏列
 rows = compare(B, A)
 assert sum(r["status"] != "刪除" for r in rows) == len(A)
