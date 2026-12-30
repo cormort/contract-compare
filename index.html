@@ -35,7 +35,7 @@
   --font-sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;
   --font-mono:ui-monospace,"SFMono-Regular","Menlo","Consolas",monospace;
 }
-@media(prefers-color-scheme:dark){
+@media screen and (prefers-color-scheme:dark){
   :root{
     --canvas:#101316;
     --surface:#171c21;
@@ -62,6 +62,7 @@
   }
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{scroll-behavior:smooth}
 body{
   margin:0;
@@ -168,9 +169,9 @@ button.primary{
   color:#fff;
   padding:7px 15px;
 }
-@media(prefers-color-scheme:dark){button.primary{color:#0b171a;font-weight:600}}
+@media screen and (prefers-color-scheme:dark){button.primary{color:#0b171a;font-weight:600}}
 button.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
-@media(prefers-color-scheme:dark){button.primary:hover{color:#0b171a}}
+@media screen and (prefers-color-scheme:dark){button.primary:hover{color:#0b171a}}
 button.danger{color:var(--del);border-color:var(--line-2)}
 button.danger:hover{background:var(--delbg);border-color:var(--del);color:var(--del)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -298,6 +299,7 @@ button.danger:hover{background:var(--delbg);border-color:var(--del);color:var(--
   user-select:none;
   transition:border-color .15s,background .15s,opacity .15s;
 }
+.chip:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px;opacity:1}
 .chip input{position:absolute;opacity:0;pointer-events:none}
 .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--mute)}
 .chip[data-k="修改"] .dot{background:var(--accent)}
@@ -669,6 +671,7 @@ body.drag::after{
   .todo .why{margin-left:0}
 }
 @media print{
+  :root{color-scheme:light}
   body{background:#fff}
   header .pick,header .nav-link,#bar{display:none}
   .file,.scroll{box-shadow:none}
@@ -817,7 +820,10 @@ function bar(){
     filters.append(sw);
     inner.append(filters);
   }
+  // 重畫後把鍵盤焦點還給同一個按鈕（分頁與版面按鈕的順序固定）
+  const at=[...$('bar').querySelectorAll('.tab,.seg button')].indexOf(document.activeElement);
   $('bar').replaceChildren(inner);
+  if(at>=0)$('bar').querySelectorAll('.tab,.seg button')[at].focus();
   $('bar').hidden=false;
 }
 const query=()=>$('q')?$('q').value.trim().toLowerCase():'';

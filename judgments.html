@@ -30,7 +30,7 @@
   --font-sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;
   --font-mono:ui-monospace,"SFMono-Regular","Menlo","Consolas",monospace;
 }
-@media(prefers-color-scheme:dark){
+@media screen and (prefers-color-scheme:dark){
   :root{
     --canvas:#101316;
     --surface:#171c21;
@@ -308,6 +308,7 @@ dd{margin:0;color:var(--fg-2);font-size:14.5px}
   dt{margin-top:6px}
 }
 @media print{
+  :root{color-scheme:light}
   body{background:#fff}
   #bar,header .nav-link{display:none}
   article{box-shadow:none;break-inside:avoid}
@@ -371,7 +372,7 @@ function draw(){
 fetch('judgments.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
   all=j;const n=f=>all.filter(f).length,u=k=>[...new Set(all.map(d=>d[k]))];
   const segs=[['',`全部（${all.length}）`],['win',`勝訴（${n(win)}）`],['lose',`敗訴（${n(d=>!win(d))}）`]];
-  const renderSeg=()=>$('rseg').replaceChildren(...segs.map(([v,t])=>{const b=el('button',resFilter==v?'active':'',t);b.onclick=()=>{resFilter=v;renderSeg();draw()};return b}));
+  const renderSeg=()=>$('rseg').replaceChildren(...segs.map(([v,t])=>{const b=el('button',resFilter==v?'active':'',t);b.onclick=()=>{resFilter=v;renderSeg();$('rseg').querySelector('.active').focus();draw()};return b}));
   renderSeg();
   fill('k',[['','全部類型'],...u('kind').map(x=>[x,`${x}（${n(d=>d.kind==x)}）`])]);
   fill('t',[['','全部主題'],...u('topic').map(x=>[x,`${x}（${n(d=>d.topic==x)}）`])]);
