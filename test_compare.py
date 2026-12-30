@@ -263,10 +263,36 @@ assert not any("移動" in n for r in ren_rows for n in r["notes"])
 # 拆段（1-to-2）與合段（2-to-1）偵測
 tpl_sp = parse("第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。但因預算未完成立法程序者，不在此限。")
 con_sp = parse("第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。\n但因預算未完成立法程序者，不在此限。")
-sp_rows = compare(tpl_sp, con_sp)
-assert any(any("拆段" in n for n in r["notes"]) for r in sp_rows), sp_rows
-mg_rows = compare(con_sp, tpl_sp)
-assert any(any("合段" in n for n in r["notes"]) for r in mg_rows), mg_rows
+for x, y, word in ((tpl_sp, con_sp, "拆段"), (con_sp, tpl_sp, "合段")):
+    got = [r for r in compare(x, y) if r["notes"]]
+    assert [r["status"] for r in got] == ["相同"] and word in got[0]["notes"][0], got
+# 只改分段不可標影響；分段同時改了字，仍要看得出改了什麼，而且只標真的改動
+sp_text = "第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。{}但因可歸責於廠商之事由者，逾期違約金之總額以契約價金總額{}為上限。"
+one_p, two_p, two_mod = (parse(sp_text.format(*x)) for x in (("", "20%"), ("\n", "20%"), ("\n", "30%")))
+for x, y in ((one_p, two_p), (two_p, one_p)):
+    rep = report(x, y)
+    assert {r["status"] for r in rep["rows"]} == {"相同"} and not any(r.get("judge") for r in rep["rows"]), rep["rows"]
+for x, y, want in ((one_p, two_mod, "不利"), (two_mod, one_p, "有利")):
+    got = [r for r in report(x, y)["rows"] if r["status"] != "相同"]
+    assert [r["status"] for r in got] == ["修改"] and [j[0] for j in got[0]["judge"]] == [want], got
+rep = report(one_p, two_p)  # 風險分類與判決提醒要涵蓋併進來的後半段
+assert any(rep["rows"][n]["j2"] is not None for k in rep["risks"] if k["name"] == "違約金" for n in k["rows"])
+
+# 填空處夾帶條文要算修改；單純的值（含千分位、日期、名稱、結尾句號）仍是填空
+tpl_fill = parse("第一條 付款\n(一)廠商應於____日內完成。\n(二)契約價金新臺幣____元。\n(三)交付地點：____")
+def fill_status(day="30", money="1,000,000", place="臺北市信義區，松高路1號。"):
+    rows_ = compare(tpl_fill, parse(f"第一條 付款\n(一)廠商應於{day}日內完成。\n(二)契約價金新臺幣{money}元。\n(三)交付地點：{place}"))
+    return [r["status"] for r in rows_ if r["la"]]
+assert fill_status() == ["填空"] * 3
+assert fill_status(place="機關指定之供應商倉庫") == ["填空"] * 3
+assert fill_status(day="30日內完成，並應負一切損害賠償責任，且於5") == ["修改", "填空", "填空"]
+assert fill_status(day="30日內完成且不得請求展延並於5") == ["修改", "填空", "填空"]
+assert fill_status(place="機關指定地點。運費由廠商負擔") == ["填空", "填空", "修改"]
+def stuffed(p):
+    m = p["m"].replace("\0", "5,且廠商應負一切損害賠償責任並無償配合", 1)
+    return {**p, "m": m, "text": m.replace("\0", "＿＿"), "key": m.replace("\0", "")}
+missed = [p["m"] for p in A if "\0" in p["m"] and compare([p], [stuffed(p)])[0]["status"] == "填空"]
+assert not missed, missed[:3]
 
 # 同條相似多款保序 DP 不交叉錯配
 tpl_ord = parse("第一條 付款\n(一)第一期於簽約後三十日內交付工作計畫書並給付價金百分之十。\n(二)第二期於期中審查通過後三十日內交付期中報告並給付價金百分之四十。\n(三)第三期於驗收合格後三十日內交付期末報告並給付價金百分之五十。")
@@ -282,10 +308,21 @@ EXTRA_CASES = [
     ("複驗以兩次為限。", "複驗以壹次為限。", "不利"),
     ("機關於接到請款單據後15工作天內付款。", "機關於114年3月1日後，接到請款單據後30工作天內付款。", "不利"),
     ("廠商得申請複驗，必要時得申請複驗。", "廠商得申請複驗。", "不利"),
+    ("機關應於1個月內付款。", "機關應於60日內付款。", "不利"),
+    ("逾期違約金每日1‰。", "逾期違約金每日萬分之五十。", "不利"),
+    ("逾期違約金每日萬分之五。", "逾期違約金每日萬分之七點五。", "不利"),
+    ("逾期違約金每日新臺幣1,000元。", "逾期違約金每日新臺幣50,000元。", "不利"),
+    ("每點扣款新臺幣貳仟元。", "每點扣款新臺幣1萬元。", "不利"),
 ]
 for a, b, want in EXTRA_CASES:
     assert say(a, b) == {want}, (a, b, say(a, b))
     assert say(b, a) == {"有利"}, (b, a, say(b, a))
+# 只是換單位或寫法，不算變動；規則不管的數字也不標
+for a, b in (("保固期間1年。", "保固期間12個月。"), ("保固期間1年。", "保固期間365日。"), ("機關應於1個月內付款。", "機關應於30日內付款。"),
+             ("逾期違約金每日1‰。", "逾期違約金每日萬分之十。"), ("逾期違約金每日新臺幣50,000元。", "逾期違約金每日新臺幣五萬元。"),
+             ("逾期違約金每日新臺幣2,000元。", "逾期違約金每日新臺幣貳仟元。"), ("機關應於15日內付款，保固金3萬元。", "機關應於15日內付款，保固金5萬元。")):
+    assert say(a, b) == say(b, a) == set(), (a, b, say(a, b))
+assert "1,000元 → 50,000元" in judge("違約金1,000元", "違約金50,000元")[0][1]
 
 # docx_text 解壓過大防護
 import docx_text as _dt
