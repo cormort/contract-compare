@@ -180,6 +180,8 @@ def docx_text(data):
             if body is None:
                 raise ValueError("檔案損壞、有密碼，或不是真正的 .docx")
             numbering = Numbering(xml("word/numbering.xml"), xml("word/styles.xml"))
+            footnotes_root = xml("word/footnotes.xml")
+            endnotes_root = xml("word/endnotes.xml")
     except (zipfile.BadZipFile, ET.ParseError, AttributeError, RuntimeError):
         raise ValueError("檔案損壞、有密碼，或不是真正的 .docx") from None
 
@@ -239,4 +241,25 @@ def docx_text(data):
                 out += block(c)
         return out
 
-    return "\n".join(block(body))
+    lines = block(body)
+
+    def notes(root, tag):
+        if root is None:
+            return []
+        out = []
+        for note in root.iter(tag):
+            if note.get(W + "type") in ("separator", "continuationSeparator", "continuationNotice"):
+                continue
+            out += [x for x in block(note) if x.strip()]
+        return out
+
+    try:
+        footnotes = notes(footnotes_root, W + "footnote")
+        endnotes = notes(endnotes_root, W + "endnote")
+    except (ET.ParseError, AttributeError, RuntimeError):
+        raise ValueError("檔案損壞、有密碼，或不是真正的 .docx") from None
+    if footnotes:
+        lines += ["【註腳】"] + footnotes
+    if endnotes:
+        lines += ["【尾註】"] + endnotes
+    return "\n".join(lines)

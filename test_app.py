@@ -1,0 +1,76 @@
+"""python3 test_app.py — 檢查本機 API 的上傳／移除／版本建議與基本存取控制。"""
+import http.client
+import io
+import json
+import tempfile
+import threading
+import zipfile
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import app
+
+NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def docx(text):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", f"<w:document {NS}><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>")
+    return buf.getvalue()
+
+
+def request(port, method, path, body=None, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request(method, path, body=body, headers=headers or {})
+    res = conn.getresponse()
+    data = res.read()
+    conn.close()
+    return res.status, json.loads(data) if data else None
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    old_root, old_port = app.ROOT, app.PORT
+    try:
+        app.ROOT = Path(tmp)
+        (app.ROOT / "templates").mkdir()
+        (app.ROOT / "contracts").mkdir()
+        (app.ROOT / "templates" / "測試範本.docx").write_bytes(docx("第一條 付款\n廠商應於30日內付款。"))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        app.PORT = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            port = app.PORT
+            code, docs = request(port, "GET", "/api/docs")
+            assert code == 200 and docs["templates"] == ["測試範本.docx"] and docs["contracts"] == [], (code, docs)
+            code, res = request(port, "GET", "/api/suggest?doc=" + "templates/" + "%E6%B8%AC%E8%A9%A6%E7%AF%84%E6%9C%AC.docx")
+            assert code == 200 and {"name", "score", "exact", "cos"} <= res.keys(), (code, res)
+            # 上傳與移除都要自訂標頭，避免跨站表單／GET 觸發
+            code, res = request(port, "POST", "/api/upload?name=x.docx", docx("測試"), {"Content-Type": "application/octet-stream"})
+            assert code == 403, (code, res)
+            code, res = request(port, "POST", "/api/upload?name=x.docx", docx("第一條 付款\n廠商應於30日內付款。"),
+                                {"Content-Type": "application/octet-stream", "X-Upload": "1"})
+            assert code == 200 and res["name"] == "x.docx" and (app.ROOT / "contracts" / "x.docx").exists(), (code, res)
+            code, res = request(port, "POST", "/api/remove?name=x.docx")
+            assert code == 403, (code, res)
+            code, res = request(port, "POST", "/api/remove?name=x.docx", b"", {"X-Upload": "1"})
+            assert code == 200 and not (app.ROOT / "contracts" / "x.docx").exists(), (code, res)
+            # 路徑穿越會被縮成檔名，不會寫到 contracts/ 以外
+            code, res = request(port, "POST", "/api/upload?name=../evil.docx", docx("第一條 付款\n廠商應於30日內付款。"),
+                                {"Content-Type": "application/octet-stream", "X-Upload": "1"})
+            assert code == 200 and res["name"] == "evil.docx" and (app.ROOT / "contracts" / "evil.docx").exists()
+            assert not (app.ROOT / "evil.docx").exists()
+            code, res = request(port, "POST", "/api/upload?name=evil.txt", docx("x"), {"X-Upload": "1"})
+            assert code == 400, (code, res)
+            code, res = request(port, "POST", "/api/remove?name=evil.docx", b"", {"X-Upload": "1"})
+            assert code == 200
+            # DNS rebinding 防護：錯誤的 Host 不可讀
+            code, res = request(port, "GET", "/api/docs", headers={"Host": "evil.example"})
+            assert code == 403, (code, res)
+        finally:
+            server.shutdown()
+            server.server_close()
+    finally:
+        app.ROOT, app.PORT = old_root, old_port
+
+print("ok app")

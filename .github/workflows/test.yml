@@ -1,0 +1,35 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Python syntax
+        run: python3 -m py_compile compare.py app.py docx_text.py fetch_templates.py test_compare.py test_app.py
+      - name: Self checks
+        run: |
+          python3 test_compare.py
+          python3 test_app.py
+      - name: JavaScript syntax
+        run: |
+          node --input-type=module --check < worker.js
+          python3 - <<'PY'
+          import pathlib, re
+          s = pathlib.Path("index.html").read_text("utf-8")
+          pathlib.Path("/tmp/index-inline.js").write_text("\n".join(re.findall(r"<script>(.*?)</script>", s, re.S)), "utf-8")
+          PY
+          node --check /tmp/index-inline.js

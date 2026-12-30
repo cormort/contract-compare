@@ -4,7 +4,7 @@ import io
 import json
 import zipfile
 
-from compare import ROOT, best_template, compare, fill_match, inline, judge, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, to_text
+from compare import ROOT, _amounts, best_template, checks, compare, fill_match, inline, judge, judge_fills, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, structure, to_text
 from docx_text import chinese, docx_text, number
 
 T = ROOT / "templates"
@@ -75,7 +75,8 @@ assert sum(r["status"] != "刪除" for r in rows) == len(A)
 assert sum(r["status"] != "新增" for r in rows) == len(B)
 # 能認出合約用的是哪一版範本；無範本時應明確報錯
 con = parse(text.replace("契約價金____%", "契約價金20%"))
-assert best_template(con, all_tpls)[0] == tpl_name
+got, score, exact, cos = best_template(con, all_tpls)
+assert got == tpl_name and score == max(exact, cos) and 0 <= exact <= 1 and 0 <= cos <= 1, (got, score, exact, cos)
 try:
     best_template(con, {})
     raise SystemExit("空範本清單沒有被擋下")
@@ -150,7 +151,7 @@ say = lambda a, b: {j[0] for j in judge(*(party_map("")(squash(norm(x))) for x i
 for a, b, want in CASES:
     assert say(a, b) == ({want} if want != "無" else set()), (a, b, say(a, b))
     assert say(b, a) == ({"有利"} if want != "無" else set()), (b, a, say(b, a))
-for bad_d in ("不設上限=不好 | 說明", "數字變大 週:付款=不利 | 單位不支援", ",=不利 | 空關鍵詞"):
+for bad_d in ("不設上限=不好 | 說明", "數字變大 旬:付款=不利 | 單位不支援", ",=不利 | 空關鍵詞"):
     try:
         load_disputes(bad_d)
         raise SystemExit(f"字典格式錯誤沒有被擋下：{bad_d}")
@@ -335,5 +336,147 @@ except ValueError:
     pass
 finally:
     _dt.MAX_XML_BYTES = old_lim
+
+# ── 以下對應 2026-12-31 code review 修正 ──
+# 甲乙方對調：受託人、公司名含「和」、單純「甲方：公司」都要認得
+swapped = parse("甲方：和平股份有限公司\n乙方：某機關\n第一條 費用\n(一)履約費用由甲方負擔。\n(二)其他事項依相關法令辦理。\n(三)本條未盡事宜依相關法令辦理之。\n")
+fee_para = next(p for p in swapped if "履約費用" in p["m"])
+assert fee_para["m"] == "履約費用由廠商負擔。", fee_para["m"]
+for head in ("立契約書人：受託人：和平股份有限公司（以下簡稱甲方）\n委託人：某機關（以下簡稱乙方）",
+             "立契約書人：廠商：和平股份有限公司（以下簡稱甲方）\n機關：某機關（以下簡稱乙方）"):
+    assert parse(head + "\n甲方應給付價金。\n")[-1]["m"] == "廠商應給付價金。", head
+assert parse("甲方：某某研究中心有限公司\n乙方：某機關\n甲方應給付價金。\n")[-1]["m"] == "廠商應給付價金。"
+plain = parse("第一條 費用\n(一)履約費用由乙方負擔。\n(二)其他事項依相關法令辦理。\n(三)本條未盡事宜依相關法令辦理之。\n")
+swapped_rows = report(plain, swapped)["rows"]
+main_row = next(r for r in swapped_rows if "履約費用" in r["b"])
+assert main_row["status"] == "相同" and not main_row.get("judge"), main_row
+
+# 日期不是期限：付款日換月、保固起始年變動都不應判成天數變長／變短
+assert judge("機關於114年3月15日付款。", "機關於114年4月1日付款。") == []
+assert judge("保固期間自114年3月1日起為1年。", "保固期間自115年3月1日起為1年。") == []
+assert judge("保固期間自114年3月1日起為1年。", "保固期間自114年3月1日起為2年。") == [["不利", "1年 → 2年：保固期變長"]]
+assert judge("保固期間自民國一一四年三月一日起為1年。", "保固期間自民國一一五年三月一日起為1年。") == []
+assert judge("保固期間自一一四年三月一日起為1年。", "保固期間自一一五年三月一日起為1年。") == []
+assert judge("機關應於每月15日付款。", "機關應於每月20日付款。") == []
+assert judge("付款日為每月15日。", "付款日為每月20日。") == []
+assert judge("保固期間自114年起為1年。", "保固期間自115年起為1年。") == []
+
+# 新增／刪除條款裡的數字也要標；方向要對
+assert any(x[0] == "不利" and x[1] == "新增「5‰」：比率或上限提高" for x in judge("", "逾期違約金每日依契約價金總額5‰計算。"))
+assert any(x[0] == "有利" and x[1].startswith("刪除「5‰」") for x in judge("逾期違約金每日依契約價金總額5‰計算。", ""))
+
+# 填空值要跟填寫說明的預設值比較（5‰ vs 未載明者 1‰；1000元 vs 未載明者 500元）
+tpl_fill = parse("第一條 付款\n(一)逾期違約金，每日依契約價金總額____‰(由機關於招標時載明比率；未載明者，為1‰)計算。\n(二)本條未盡事宜依相關法令辦理之。\n")
+con_fill = parse("第一條 付款\n(一)逾期違約金，每日依契約價金總額5‰(由機關於招標時載明比率；未載明者，為1‰)計算。\n(二)本條未盡事宜依相關法令辦理之。\n")
+fill_row = next(r for r in report(tpl_fill, con_fill)["rows"] if "5‰" in r["b"])
+assert fill_row["status"] == "填空" and any(j[0] == "不利" and "1‰ → 5‰" in j[1] for j in fill_row.get("judge", [])), fill_row
+tpl_money = parse("第一條 付款\n(一)每點扣款新臺幣____元（由機關於招標時載明，未載明者每點以新臺幣500元計）。\n(二)本條未盡事宜依相關法令辦理之。\n")
+con_money = parse("第一條 付款\n(一)每點扣款新臺幣1,000元（由機關於招標時載明，未載明者每點以新臺幣500元計）。\n(二)本條未盡事宜依相關法令辦理之。\n")
+money_row = next(r for r in report(tpl_money, con_money)["rows"] if "1,000元" in r["b"])
+assert any(j[0] == "不利" and "500元 → 1,000元" in j[1] for j in money_row.get("judge", [])), money_row
+# 日期欄位（年／月／日）不可拿「最後一日」當數字預設值
+tpl_date = parse("第一條 保固\n(一)保固期間自____年__月__日起為1年（未載明者，為履約期限最後一日）。\n(二)本條未盡事宜依相關法令辦理之。\n")
+con_date = parse("第一條 保固\n(一)保固期間自114年3月1日起為1年（未載明者，為履約期限最後一日）。\n(二)本條未盡事宜依相關法令辦理之。\n")
+date_row = next(r for r in report(tpl_date, con_date)["rows"] if "保固期間" in r["b"])
+assert not date_row.get("judge"), date_row
+
+# 填空處的「廠商應……」是義務，不是單純填空
+tpl_duty = parse("第一條 付款\n(一)履約期限：＿＿。\n(二)本條未盡事宜依相關法令辦理之。\n")
+con_duty = parse("第一條 付款\n(一)履約期限：廠商應於簽約日起30日內完成。\n(二)本條未盡事宜依相關法令辦理之。\n")
+duty_row = next(r for r in report(tpl_duty, con_duty)["rows"] if r["status"] != "相同")
+assert duty_row["status"] == "修改" and "填空處多了條文" in duty_row["notes"], duty_row
+
+# 整條互換、條號變更、失效的交叉引用
+def S(*parts):
+    return parse("\n".join(parts))
+
+base_parts = (
+    "第一條 付款\n(一)機關應於驗收後30日內付款。\n(二)本條未盡事宜依相關法令辦理之。\n",
+    "第二條 保密\n(一)廠商對於所知悉之機密應予保密。\n(二)本條未盡事宜依相關法令辦理之。\n",
+    "第三條 爭議\n(一)雙方涉訟時以臺灣臺北地方法院為管轄法院。\n(二)本條未盡事宜依相關法令辦理之。\n",
+)
+swap_parts = (base_parts[0], base_parts[2].replace("第三條", "第二條"), base_parts[1].replace("第二條", "第三條"))
+st_swap = report(S(*base_parts), S(*swap_parts))["structure"]
+assert {m["to"] for m in st_swap["moved"]} == {"第二條 爭議", "第三條 保密"}, st_swap
+renum_parts = (base_parts[0], base_parts[1].replace("第二條", "第三條"), base_parts[2].replace("第三條", "第四條"))
+st_renum = report(S(*base_parts), S(*renum_parts))["structure"]
+assert {r["from_no"] for r in st_renum["renumbered"]} == {"第二條", "第三條"}, st_renum
+ref_parts = (base_parts[0].replace("(二)本條", "(三)本契約第9條另有約定。\n(二)本條"),) + base_parts[1:]
+st_ref = report(S(*base_parts), S(*ref_parts))["structure"]
+assert any(x["ref"] == "本契約第9條" for x in st_ref["broken_refs"]), st_ref
+
+# 1.／1.1 分條的結構與交叉引用；只有條號的標題；註腳不搶標題；短合約不誤切
+num_sec = parse("1. 付款\n機關應於30日內付款。\n2. 保密\n廠商應保密，依本契約第2條辦理。\n3. 爭議\n雙方以臺北地院為管轄法院。\n")
+assert structure(num_sec, num_sec)["broken_refs"] == [] and [p["sec"] for p in num_sec][0] == "1. 付款"
+num_sec11 = parse("1.1 付款\n機關應於30日內付款。\n1.2 保密\n廠商應保密，依本契約第1.2條辦理。\n1.3 爭議\n雙方以臺北地院為管轄法院。\n")
+assert structure(num_sec11, num_sec11)["broken_refs"] == []
+short = parse("第一條 付款\n1. 廠商應開立發票。\n2. 機關應給付價金。\n3. 保固期為1年。\n第二條 其他\n1. 其他約定。\n")
+assert list(dict.fromkeys(p["sec"] for p in short)) == ["第一條 付款", "第二條 其他"]
+bare = parse("第一條 付款\n機關應付款。\n第二條 保密\n廠商應保密，依本契約第3條。\n第三條 爭議\n法院。\n第九條\n其他事項。\n")
+assert "第九條" in {p["sec"] for p in bare} and structure(bare, bare)["broken_refs"] == []
+foot = parse("第一條 付款\n機關應付款。\n第二條 保密\n廠商應保密。\n第三條 爭議\n法院。\n【註腳】\n第3條所稱期間\n其他註腳文字。\n")
+assert any(p["sec"] == "【註腳】" and p["text"] == "所稱期間" and p["label"] == "第3條" for p in foot)
+
+# 1→3 拆段要偵測成拆段，不是修改＋新增
+split_tpl = "第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。但因預算未完成立法程序者，不在此限。另廠商應檢附統一發票及相關文件請款。\n(二)本條未盡事宜依相關法令辦理之。\n"
+split_con = "第一條 付款\n(一)機關應於驗收合格後十五日內給付價金。\n(二)但因預算未完成立法程序者，不在此限。\n(三)另廠商應檢附統一發票及相關文件請款。\n(四)本條未盡事宜依相關法令辦理之。\n"
+split_row = next(r for r in compare(parse(split_tpl), parse(split_con)) if len(r["bj"]) == 3)
+assert split_row["status"] == "相同" and any("拆段" in n for n in split_row["notes"]), split_row
+
+# 標題的填寫說明被刪：應是刪去說明而不是刪除＋新增（真實範本有這情況）
+def _tpl(prefix):
+    return next((v for n, v in all_tpls.items() if n.startswith(prefix)), None)
+
+old_tpl, new_tpl = _tpl("公共工程技術服務_1141230"), _tpl("公共工程技術服務_1150423")
+if old_tpl and new_tpl:
+    heading_row = next(r for r in compare(old_tpl, new_tpl) if r["sec"].startswith("第二條") and r["a"].startswith("履約標的"))
+    assert heading_row["status"] == "填空" and any("刪去說明" in n for n in heading_row["notes"]), heading_row
+
+# 畫面顯示保留原文標點、圈號；比對字串仍正規化
+display = parse("第一條 付款\n(一)契約價金，新臺幣①元。\n")[1]
+assert display["text"] == "契約價金，新臺幣①元。" and display["m"] == "契約價金,新臺幣1元。", display
+display2 = parse("第一條 付款\n(一)契約價金，新臺幣②元，面積10㎡。\n")[1]
+raw_diff = inline(display, display2)
+assert any(d[0] == "change" and "①" in d[1] and "②" in d[2] and "㎡" in d[2] for d in raw_diff), raw_diff
+blank_raw = parse("第一條 付款\n(一)其他：﹍﹍﹍﹍，新臺幣20元。\n")[1]
+assert blank_raw["text"] == "其他：＿＿，新臺幣20元。", blank_raw["text"]
+blank_diff = inline(blank_raw, parse("第一條 付款\n(一)其他：支票，新臺幣30元。\n")[1])
+assert any(d[0] == "equal" and "，" in d[1] for d in blank_diff), blank_diff
+
+# 條號有空白、「1.」「1.1」分條
+for txt in ("第 1 條 付款\n(一)甲。\n第 2 條 期限\n(二)乙。\n第 3 條 其他\n(三)丙。\n",
+            "1. 付款\n(一)甲。\n2. 期限\n(二)乙。\n3. 其他\n(三)丙。\n",
+            "1.1 付款\n(一)甲。\n1.2 期限\n(二)乙。\n1.3 其他\n(三)丙。\n"):
+    secs_n = list(dict.fromkeys(p["sec"] for p in parse(txt) if p["sec"] != "前言"))
+    assert len(secs_n) >= 3, (txt, secs_n)
+
+# 複合金額、半、週、季
+assert any(x[3] == "money" and x[4] == 105000 for x in _amounts("新臺幣10萬5千元"))
+assert judge("逾期違約金新臺幣10萬元。", "逾期違約金新臺幣10萬5千元。") == [["不利", "100,000元 → 105,000元：罰扣金額或上限提高"]]
+assert judge("機關應於2週內付款。", "機關應於3週內付款。") == [["不利", "2週 → 3週：付款變慢"]]
+assert any(x[4] == 182.5 for x in _amounts("半年")) and any(x[4] == 91.25 for x in _amounts("1季"))
+assert any(x[4] == 14 for x in _amounts("兩週")) and any(x[4] == 10.5 for x in _amounts("一週半"))
+assert any(x[4] == 10000000000 for x in _amounts("新臺幣10000000000元"))
+assert judge("逾期違約金新臺幣10000000000元。", "逾期違約金新臺幣20000000000元。")[0][1].startswith("10,000,000,000元 → 20,000,000,000元")
+
+# 勾選框重排不應誤報；新增選項要註明
+assert checks("□甲□乙", "□乙□甲") == []
+assert checks("□甲", "□甲□乙") == ["新增選項：乙"]
+assert checks("付款方式:□其他:\x00(由機關載明)。", "付款方式:■其他:支票(由機關載明)。") == ["勾選：其他:支票(由機關載明)。"]
+assert checks("■不限地域。□限地域:\x00。", "□不限地域。■限地域:台北市。") == ["取消勾選：不限地域。", "勾選：限地域:台北市。"]
+
+# 填空夾帶條文時，重複段落仍要註記
+dups_a = parse("第一條 付款\n(一)交付地點：＿＿。\n(二)本條未盡事宜依相關法令辦理之。\n第二條 其他\n(一)其他約定事項如下。\n")
+dups_b = parse("第一條 付款\n(一)交付地點：機關指定處所，運費由廠商負擔。\n(二)本條未盡事宜依相關法令辦理之。\n第二條 其他\n(一)其他約定事項如下。\n(二)交付地點：機關指定處所，運費由廠商負擔。\n")
+dups_row = next(r for r in compare(dups_a, dups_b) if r["status"] == "修改")
+assert any(n.startswith("重複") for n in dups_row["notes"]), dups_row
+
+# 註腳／尾註會附在最後一起比，頁首頁尾仍不列入
+fn = io.BytesIO()
+with zipfile.ZipFile(fn, "w") as z:
+    z.writestr("word/document.xml", f"<w:document {NS}><w:body>{P(R('本文'))}</w:body></w:document>")
+    z.writestr("word/footnotes.xml", f'<w:footnotes {NS}><w:footnote w:id="1">{P(R("註腳條文"))}</w:footnote></w:footnotes>')
+    z.writestr("word/endnotes.xml", f'<w:endnotes {NS}><w:endnote w:id="1">{P(R("尾註條文"))}</w:endnote></w:endnotes>')
+assert docx_text(fn.getvalue()).split("\n") == ["本文", "【註腳】", "註腳條文", "【尾註】", "尾註條文"]
 
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

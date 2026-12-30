@@ -701,7 +701,7 @@ body.drag::after{
       <input type="file" id="file" accept=".docx,.doc,.odt" multiple hidden>
     </div>
     <p id="hint" role="status"></p>
-    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
+    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由 jsDelivr 提供的 Pyodide 執行；如要完全離線或自託管，見 README 的 vendor/pyodide 說明。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
   </div>
 </header>
 <div id="bar" hidden></div>
@@ -710,7 +710,7 @@ body.drag::after{
 const $=id=>document.getElementById(id), KINDS=['修改','新增','刪除','移動','填空'];
 const MODES=[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒'],['check','履約檢核表'],['agency','機關重點']];
 const KEEP=['risk','case','check','agency']; // 換合約時保留的檢視
-let base='', rows=[], secs=[], risk=[], cases=[], agency=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','可能不利','判決提醒']), seq=0;
+let base='', rows=[], secs=[], risk=[], cases=[], agency=[], structure={}, low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','可能不利','判決提醒']), seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const hint=(t)=>$('hint').textContent=t;
 // 本機版（app.py）走 HTTP；放在靜態網站上時改由 worker.js 在瀏覽器裡處理
@@ -756,23 +756,24 @@ async function refresh(pick){
   const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
   // 選定的原始版記在這個瀏覽器；檔案已不在就回到自動
   $('a').value=localStorage.getItem('base')||'auto';if(!$('a').value)$('a').value='auto';
-  if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
+  if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];structure={};$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
   await suggest();
 }
 async function suggest(){
-  const my=++seq,b=$('b').value;$('del').hidden=!WEB||!b.startsWith('contracts/');
+  const my=++seq,b=$('b').value;$('del').hidden=!b.startsWith('contracts/');
   if($('a').value!='auto'){base=$('a').value;return run('原始版已固定，換合約也不會變。')}
   hint('正在找最接近的範本版本…'+(WEB?'':'（第一次會先轉換所有範本，約需一分鐘）'));
   try{const s=await api('/api/suggest?doc='+encodeURIComponent(b));if(my!=seq)return;
-    base='templates/'+s.name;const n=s.name.replace(/\.\w+$/,'');
-    await run(s.score<.05?`沒有相近的範本，先以 ${n} 為原始版。`:`原始版：${n}（${Math.floor(s.score*100)}% 的段落相同）。`)
+    base='templates/'+s.name;const n=s.name.replace(/\.\w+$/,''),pct=x=>Math.floor(x*100);
+    const info=s.exact==null?`（相似度 ${pct(s.score)}%）`:`（${pct(s.exact)}% 的段落完全相同；相似度 ${pct(s.cos)}%）`;
+    await run(s.score<.05?`沒有相近的範本，先以 ${n} 為原始版。`:`原始版：${n}${info}。`)
   }catch(e){hint(e.message)}
 }
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
-    rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];agency=r.agency||[];low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
+    rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];agency=r.agency||[];structure=r.structure||{};low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
     hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
@@ -1000,7 +1001,21 @@ function drawRisk(){
   });
   return out;
 }
-function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mode=='sec'?drawSec():mode=='risk'?drawRisk():mode=='case'?drawCase():mode=='check'?drawCheck():mode=='agency'?drawAgency():drawPara()))}
+function structureNotice(){
+  const s=structure||{},items=[];
+  for(const r of s.renumbered||[])items.push(`條號變更：範本「${r.from}」→ 合約「${r.to}」`);
+  for(const m of s.moved||[])items.push(m.from===m.to?`整條順序變更：「${m.from}」（順序 ${m.from_pos+1} → ${m.to_pos+1}）`:`整條順序變更：範本「${m.from}」→ 合約「${m.to}」`);
+  for(const x of s.broken_refs||[])items.push(`可能失效的引用：${x.ref}（出現於 ${x.sec} ${x.label}）`);
+  if(!items.length)return null;
+  const f=document.createDocumentFragment();f.append(el('h2',null,`結構變更（${items.length}）`));
+  const box=el('div','file'),u=el('ul','miss');u.append(...items.map(t=>el('li',null,t)));box.append(u);f.append(box);return f;
+}
+function draw(){
+  $('out').className=uni?'uni':'';
+  const body=mode=='sec'?drawSec():mode=='risk'?drawRisk():mode=='case'?drawCase():mode=='check'?drawCheck():mode=='agency'?drawAgency():drawPara();
+  const notice=mode=='para'||mode=='sec'?structureNotice():null;
+  $('out').replaceChildren(...(notice?[notice]:[]),...body);
+}
 function exportCsv(){
   const c=s=>{s=String(s);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；'),(r.cases||[]).map(i=>`${cases[i].reason}（${cases[i].refs.map(x=>x[0]).join('、')}）`).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷','判決提醒'],R=mode=='risk';
@@ -1017,8 +1032,8 @@ async function upload(files){
   if(err.length)hint(err.join('　'));
 }
 if(WEB){$('about').hidden=false;$('file').accept='.docx';hint('正在載入比對程式與範本，第一次約需十幾秒…')}
-$('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(`從這個瀏覽器移除「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`))return;
-  try{await api('/api/remove?name='+encodeURIComponent(n));localStorage.removeItem(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
+$('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(`${WEB?'從這個瀏覽器移除':'從 contracts/ 移除'}「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`))return;
+  try{await api('/api/remove?name='+encodeURIComponent(n),{method:'POST',headers:{'X-Upload':'1'}});localStorage.removeItem(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
 $('add').onclick=()=>$('file').click();
 $('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};
 $('b').onchange=suggest;$('a').onchange=()=>{localStorage.setItem('base',$('a').value);suggest()};

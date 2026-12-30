@@ -67,8 +67,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/suggest":  # 最像的工程會範本版本
             if "doc" not in q:
                 raise ValueError("缺少 doc 參數")
-            name, score = best_template(load(find(q["doc"])), {p.name: load(p) for p in docs("templates")})
-            self.reply(200, {"name": name, "score": score})
+            name, score, exact, cos = best_template(load(find(q["doc"])), {p.name: load(p) for p in docs("templates")})
+            self.reply(200, {"name": name, "score": score, "exact": exact, "cos": cos})
         elif path == "/api/compare":
             if "a" not in q or "b" not in q:
                 raise ValueError("缺少比對檔案參數")
@@ -77,7 +77,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "not found"})
 
     def post(self, path, q):
-        if path != "/api/upload" or self.headers.get("X-Upload") != "1":  # 自訂標頭：跨站表單送不出來
+        if self.headers.get("X-Upload") != "1":  # 自訂標頭：跨站表單送不出來
+            return self.reply(403, {"error": "forbidden"})
+        if path == "/api/remove":
+            target = next((p for p in docs("contracts") if p.name == q.get("name", "")), None)
+            if target is None:
+                raise ValueError("找不到合約，請重新整理頁面")
+            target.unlink()
+            return self.reply(200, {"name": target.name})
+        if path != "/api/upload":
             return self.reply(403, {"error": "forbidden"})
         raw_name = q.get("name", "")
         name = pathlib.PurePath(raw_name.replace("\\", "/")).name

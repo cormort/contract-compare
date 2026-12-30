@@ -1,5 +1,14 @@
 // 網頁版後端：在瀏覽器裡用 Pyodide 跑同一套 Python。合約只存這個瀏覽器的 IndexedDB，不會送出。
-import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs';
+// 預設從 jsDelivr 載入；若要完全自託管，把 Pyodide 放到 vendor/pyodide/ 就會優先使用（見 README）。
+const queue = [];
+self.onmessage = e => queue.push(e);
+const CDN = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs';
+let loadPyodide;
+try {
+  ({ loadPyodide } = await import('./vendor/pyodide/pyodide.mjs'));
+} catch {
+  ({ loadPyodide } = await import(CDN));
+}
 
 const idb = new Promise((ok, no) => {
   const r = indexedDB.open('contract-compare', 1);
@@ -43,8 +52,8 @@ def call(path, q):
     if path == "/api/docs":
         out = {f: names(f) for f in ("templates", "contracts")}
     elif path == "/api/suggest":
-        n, s = best_template(get(q["doc"]), {n: get("templates/" + n) for n in names("templates")})
-        out = {"name": n, "score": s}
+        n, s, exact, cos = best_template(get(q["doc"]), {n: get("templates/" + n) for n in names("templates")})
+        out = {"name": n, "score": s, "exact": exact, "cos": cos}
     elif path == "/api/compare":
         out = report(get(q["a"]), get(q["b"]))
     else:
@@ -93,3 +102,4 @@ onmessage = async ({ data: { id, path, q, file } }) => {
     postMessage({ id, error: m });
   }
 };
+for (const e of queue.splice(0)) onmessage(e);
