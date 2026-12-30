@@ -166,7 +166,8 @@ assert not any(hits[i] for i, x in enumerate(same["agency"]) if not x["clause"])
 bribe = next(i for i, x in enumerate(same["agency"]) if "不正利益" in x["title"])
 cut = report(A, [p for p in A if "不正利益" not in p["key"]])
 assert hits[bribe] and not any(bribe in r.get("agency", []) for r in cut["rows"])
-for bad in ("主計 | 甲 | 乙 | 丙 | -", "主計 | 甲 | 乙 | 丙 | - | 會計法 100", "主計 | 甲 |  | 丙 | - | 會計法 100@T0030001,100"):
+for bad in ("主計 | 甲 | 乙 | 丙 | -", "主計 | 甲 | 乙 | 丙 | - | 會計法 100", "主計 | 甲 |  | 丙 | - | 會計法 100@T0030001,100",
+            "主計 | 甲 | 乙 | 丙 | - |  @T0030001,100"):
     try:
         load_agency(bad)
     except ValueError:
@@ -181,9 +182,10 @@ for c in same["cases"]:
 todo = [x for c in same["cases"] for x in c["checks"]]
 assert {k for k, _ in todo} == {"前", "中"} and len({t for _, t in todo}) == len(todo), "檢核事項不可重複，網頁用文字當鍵"
 REF = " | 名稱@TPHV,113,重上,4,20260429,1"
-assert load_cases("詞=原因 | 提醒" + REF + " | 前:甲; 中:乙")[0]["checks"] == [["前", "甲"], ["中", "乙"]]
+assert load_cases("詞=原因 | 提醒" + REF + " | 前: 甲; 中: 乙")[0]["checks"] == [["前", "甲"], ["中", "乙"]]
 for bad in ("詞=原因 | 提醒", "詞=原因 | 提醒" + REF, "詞=原因 | 提醒 | 沒有編號 | 前:甲", "詞=原因 | 提醒 | 名稱@https://example.com | 前:甲",
-            ",=原因 | 提醒" + REF + " | 前:甲", "詞=原因 | 提醒" + REF + " | 後:甲", "詞=原因 | 提醒" + REF + " | :甲"):
+            ",=原因 | 提醒" + REF + " | 前:甲", "詞=原因 | 提醒" + REF + " | 後:甲", "詞=原因 | 提醒" + REF + " | :甲",
+            "詞=原因 | 提醒" + REF + " | 前: "):
     try:
         load_cases(bad)
     except ValueError:

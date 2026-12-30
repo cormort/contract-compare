@@ -1,64 +1,386 @@
 <!DOCTYPE html>
 <html lang="zh-Hant-TW">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="從承接廠商角度整理的臺灣政府採購履約與停權爭議判決摘要，含案情、法院理由與實務提醒。">
 <title>政府採購判決整理</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#1c2024;--mute:#5f6872;--line:#d9dde1;--soft:#f3f5f6;--accent:#0b5c6b;--del:#b3261e;--ins:#0f6b3a}
-@media(prefers-color-scheme:dark){:root{--bg:#15181a;--fg:#e6e8ea;--mute:#a0a8b0;--line:#353b40;--soft:#1f2427;--accent:#6cc3d3;--del:#ff9c94;--ins:#83dba8}}
+:root{
+  color-scheme:light dark;
+  --canvas:#f5f6f4;
+  --surface:#ffffff;
+  --surface-2:#f8f9fa;
+  --fg:#181c20;
+  --fg-2:#3f4852;
+  --mute:#636e7b;
+  --line:#e1e5e9;
+  --line-2:#cfd6dd;
+  --accent:#0c5f6e;
+  --accent-soft:#e7f3f5;
+  --del:#b42318;
+  --delbg:#fff1f0;
+  --ins:#067647;
+  --insbg:#edfbf2;
+  --warn:#b54708;
+  --warnbg:#fff8eb;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.03);
+  --radius:10px;
+  --radius-sm:7px;
+  --font-sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;
+  --font-mono:ui-monospace,"SFMono-Regular","Menlo","Consolas",monospace;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --canvas:#101316;
+    --surface:#171c21;
+    --surface-2:#1d2329;
+    --fg:#e8ecef;
+    --fg-2:#c4ccd4;
+    --mute:#8f9aa6;
+    --line:#273038;
+    --line-2:#35404b;
+    --accent:#5ec2d4;
+    --accent-soft:#142c33;
+    --del:#ff968f;
+    --delbg:#2d1618;
+    --ins:#7ae0a4;
+    --insbg:#11291c;
+    --warn:#f5b96b;
+    --warnbg:#2b2111;
+    --shadow:0 1px 2px rgba(0,0,0,.28);
+  }
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 "PingFang TC","Noto Sans TC",sans-serif}
-header,main{padding:16px 24px;max-width:1000px;margin:0 auto}main{padding-bottom:60px}
-h1{font-size:20px;margin:0}header p{margin:6px 0 0;color:var(--mute);font-size:14px}a{color:var(--accent)}
-#bar{position:sticky;top:0;background:var(--bg);border-block:1px solid var(--line);z-index:1}
-#bar div{max-width:1000px;margin:0 auto;padding:8px 24px;display:flex;flex-wrap:wrap;gap:8px}
-select,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;min-width:0}
-input{flex:1 1 180px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-h2{font-size:18px;margin:32px 0 0}h2 small{font-weight:400;color:var(--mute);font-size:14px}
-article{border-top:1px solid var(--line);padding:14px 0;margin-top:8px}
-h3{font-size:16px;margin:0;display:flex;flex-wrap:wrap;gap:0 12px;align-items:baseline}h3 small{font-weight:400;color:var(--mute);font-size:14px}
-.win{color:var(--ins)}.lose{color:var(--del)}
-dl{margin:6px 0 0;display:grid;grid-template-columns:72px minmax(0,1fr);gap:2px 8px}dt{color:var(--mute);font-size:14px;line-height:27px}dd{margin:0}
-@media(max-width:700px){header,main,#bar div{padding-left:16px;padding-right:16px}dl{grid-template-columns:minmax(0,1fr)}dt{line-height:1.7;margin-top:4px}}
-@media print{#bar{display:none}article{break-inside:avoid}}
+body{
+  margin:0;
+  background:var(--canvas);
+  color:var(--fg);
+  font:15.5px/1.7 var(--font-sans);
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+header{
+  background:var(--surface);
+  border-bottom:1px solid var(--line);
+}
+.header-inner{
+  max-width:1040px;
+  margin:0 auto;
+  padding:20px 28px 18px;
+  display:grid;
+  gap:10px;
+}
+.brand-row{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:12px 20px;
+}
+h1{font-size:21px;font-weight:700;letter-spacing:-.01em;margin:0;line-height:1.3}
+header p{margin:0;color:var(--mute);font-size:13.5px}
+.nav-link{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 13px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:var(--surface-2);
+  color:var(--fg-2);
+  font-size:13.5px;
+  font-weight:500;
+  transition:border-color .15s,background .15s,color .15s;
+  white-space:nowrap;
+}
+.nav-link:hover{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+  color:var(--accent);
+  text-decoration:none;
+}
+.disclaimer{
+  padding:8px 12px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  font-size:13px;
+  color:var(--mute);
+}
+
+/* Sticky Filter Bar */
+#bar{
+  position:sticky;
+  top:0;
+  z-index:10;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.bar-inner{
+  max-width:1040px;
+  margin:0 auto;
+  padding:10px 28px;
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
+}
+.seg{
+  display:inline-flex;
+  background:var(--canvas);
+  padding:3px;
+  border-radius:8px;
+  border:1px solid var(--line);
+}
+.seg button{
+  border:0;
+  background:transparent;
+  color:var(--fg-2);
+  font:inherit;
+  font-size:13.5px;
+  font-weight:500;
+  padding:4px 11px;
+  border-radius:6px;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:background .15s,color .15s;
+}
+.seg button:hover{color:var(--fg)}
+.seg button.active{
+  background:var(--surface);
+  color:var(--accent);
+  font-weight:600;
+  box-shadow:var(--shadow);
+}
+select,input{
+  font:inherit;
+  font-size:14px;
+  color:var(--fg);
+  background:var(--surface);
+  border:1px solid var(--line-2);
+  border-radius:var(--radius-sm);
+  padding:6px 10px;
+  min-width:0;
+  transition:border-color .15s;
+}
+select:hover,input:hover{border-color:var(--mute)}
+.search-wrap{
+  position:relative;
+  flex:1 1 200px;
+  min-width:160px;
+}
+.search-wrap input{
+  width:100%;
+  padding:6px 10px 6px 30px;
+  border-radius:999px;
+  background:var(--surface-2);
+}
+.search-wrap svg{
+  position:absolute;
+  left:10px;
+  top:50%;
+  transform:translateY(-50%);
+  width:14px;
+  height:14px;
+  color:var(--mute);
+  pointer-events:none;
+}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+main{
+  max-width:1040px;
+  margin:0 auto;
+  padding:14px 28px 72px;
+}
+.summary{
+  font-size:13.5px;
+  color:var(--mute);
+  margin:6px 0 0;
+  font-variant-numeric:tabular-nums;
+}
+h2{
+  font-size:16.5px;
+  font-weight:700;
+  margin:28px 0 10px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:8px;
+}
+h2 small{font-weight:500;color:var(--mute);font-size:13px}
+
+.cards{display:grid;gap:12px}
+article{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:16px 18px;
+  box-shadow:var(--shadow);
+  transition:border-color .15s;
+}
+article:hover{border-color:var(--line-2)}
+h3{
+  font-size:16px;
+  font-weight:700;
+  margin:0 0 10px;
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 10px;
+  align-items:center;
+}
+h3 a{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+.outcome{
+  font-size:12.5px;
+  font-weight:600;
+  padding:1px 9px;
+  border-radius:999px;
+}
+.outcome.win{background:var(--insbg);color:var(--ins)}
+.outcome.lose{background:var(--delbg);color:var(--del)}
+.meta{
+  margin-left:auto;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-weight:400;
+  font-size:13px;
+  color:var(--mute);
+}
+.kind-tag{
+  padding:1px 8px;
+  border-radius:999px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  font-size:12px;
+  color:var(--fg-2);
+}
+.date{font-family:var(--font-mono);font-size:12.5px}
+
+dl{
+  margin:0;
+  display:grid;
+  grid-template-columns:76px minmax(0,1fr);
+  gap:6px 12px;
+}
+dt{color:var(--mute);font-size:13px;font-weight:600;padding-top:2px}
+dd{margin:0;color:var(--fg-2);font-size:14.5px}
+.tip-box{
+  margin-top:12px;
+  padding:9px 12px;
+  background:var(--warnbg);
+  border-radius:var(--radius-sm);
+  font-size:14px;
+  color:var(--fg);
+  display:flex;
+  gap:8px;
+  align-items:baseline;
+}
+.tip-box b{
+  font-size:12.5px;
+  color:var(--warn);
+  white-space:nowrap;
+  flex-shrink:0;
+}
+
+.empty-msg{
+  margin:28px 0;
+  padding:28px;
+  text-align:center;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  color:var(--mute);
+}
+
+@media(max-width:700px){
+  .header-inner,.bar-inner,main{padding-left:16px;padding-right:16px}
+  .meta{margin-left:0;width:100%}
+  dl{grid-template-columns:minmax(0,1fr);gap:2px}
+  dt{margin-top:6px}
+}
+@media print{
+  body{background:#fff}
+  #bar,header .nav-link{display:none}
+  article{box-shadow:none;break-inside:avoid}
+  *{print-color-adjust:exact}
+}
 </style>
+</head>
+<body>
 <header>
-  <h1>政府採購判決整理</h1>
-  <p>從承接廠商的角度，整理履約與停權爭議中廠商勝訴和敗訴的原因。勝敗以廠商為準。<a href="./">回契約檢視</a></p>
-  <p>案情與理由是摘要，請以判決原文為準。每件都讀過主文與主要理由（2026-12-30），但除最高行政法院兩件與不得上訴的桃園地院一件外，未查後續是否上訴或改判。案例是挑選的，不能用來推算勝訴率，也不是法律意見。</p>
+  <div class="header-inner">
+    <div class="brand-row">
+      <div>
+        <h1>政府採購判決整理</h1>
+        <p>從承接廠商的角度，整理履約與停權爭議中廠商勝訴和敗訴的原因。勝敗以廠商為準。</p>
+      </div>
+      <a class="nav-link" href="./">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        回契約檢視
+      </a>
+    </div>
+    <p class="disclaimer">案情與理由是摘要，請以判決原文為準。每件都讀過主文與主要理由（2026-12-30），但除最高行政法院兩件與不得上訴的桃園地院一件外，未查後續是否上訴或改判。案例是挑選的，不能用來推算勝訴率，也不是法律意見。</p>
+  </div>
 </header>
-<div id="bar"><div>
-  <select id="r" aria-label="結果"></select><select id="k" aria-label="案件類型"></select><select id="t" aria-label="主題"></select>
-  <input id="q" type="search" placeholder="搜尋案號、案情、理由" aria-label="搜尋">
-</div></div>
+<div id="bar">
+  <div class="bar-inner">
+    <div id="rseg" class="seg" role="group" aria-label="判決結果"></div>
+    <select id="k" aria-label="案件類型"></select>
+    <select id="t" aria-label="主題"></select>
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="q" type="search" placeholder="搜尋案號、案情、理由…" aria-label="搜尋">
+    </div>
+  </div>
+</div>
 <main id="out"></main>
 <script>
 const $=id=>document.getElementById(id),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const win=d=>/勝訴/.test(d.result);let all=[];
-const fill=(id,opts)=>{$(id).append(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));$(id).onchange=draw};
+const win=d=>/勝訴/.test(d.result);let all=[],resFilter='';
+const fill=(id,opts)=>{$(id).replaceChildren(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));$(id).onchange=draw};
 function card(d){
   const a=el('article'),h=el('h3'),l=el('a',null,d.name),dl=el('dl');
   l.href='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(d.id);l.target='_blank';l.rel='noopener noreferrer';
-  h.append(l,el('span',win(d)?'win':'lose',d.result),el('small',null,`${d.kind}　${d.date}`));
-  for(const [k,v] of [['案情',d.facts],['法院理由',d.why],['提醒',d.tip]])dl.append(el('dt',null,k),el('dd',null,v));
-  a.append(h,dl);return a;
+  const meta=el('span','meta');meta.append(el('span','kind-tag',d.kind),el('span','date',d.date));
+  h.append(l,el('span','outcome '+(win(d)?'win':'lose'),d.result),meta);
+  for(const [k,v] of [['案情',d.facts],['法院理由',d.why]])dl.append(el('dt',null,k),el('dd',null,v));
+  const tip=el('div','tip-box');tip.append(el('b',null,'實務提醒'),el('span',null,d.tip));
+  a.append(h,dl,tip);return a;
 }
 function draw(){
-  const [r,k,t]=['r','k','t'].map(i=>$(i).value),q=$('q').value.trim().toLowerCase();
-  const list=all.filter(d=>(!r||win(d)==(r=='win'))&&(!k||d.kind==k)&&(!t||d.topic==t)&&(!q||Object.values(d).join(' ').toLowerCase().includes(q)));
-  const out=[];
+  const [k,t]=['k','t'].map(i=>$(i).value),q=$('q').value.trim().toLowerCase();
+  const list=all.filter(d=>(!resFilter||win(d)==(resFilter=='win'))&&(!k||d.kind==k)&&(!t||d.topic==t)&&(!q||Object.values(d).join(' ').toLowerCase().includes(q)));
+  const out=[el('p','summary',`共顯示 ${list.length} 件（全部 ${all.length} 件）`)];
   for(const x of new Set(list.map(d=>d.topic))){
-    const g=list.filter(d=>d.topic==x).sort((a,b)=>win(b)-win(a)||b.date.localeCompare(a.date)),w=g.filter(win).length,h=el('h2',null,x+' ');
-    h.append(el('small',null,[w&&`勝訴 ${w} 件`,g.length-w&&`敗訴 ${g.length-w} 件`].filter(Boolean).join('、')));out.push(h,...g.map(card));
+    const g=list.filter(d=>d.topic==x).sort((a,b)=>win(b)-win(a)||b.date.localeCompare(a.date)),w=g.filter(win).length,h=el('h2',null,x);
+    h.append(el('small',null,[w&&`勝訴 ${w} 件`,g.length-w&&`敗訴 ${g.length-w} 件`].filter(Boolean).join('、')));
+    const wrap=el('div','cards');wrap.append(...g.map(card));
+    out.push(h,wrap);
   }
-  $('out').replaceChildren(...(out.length?out:[el('p',null,'沒有符合的判決，請放寬條件。')]));
+  $('out').replaceChildren(...(list.length?out:[el('p','empty-msg','沒有符合的判決，請放寬條件。')]));
 }
 fetch('judgments.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
   all=j;const n=f=>all.filter(f).length,u=k=>[...new Set(all.map(d=>d[k]))];
-  fill('r',[['',`全部結果（${all.length}）`],['win',`廠商勝訴，含一部（${n(win)}）`],['lose',`廠商敗訴（${n(d=>!win(d))}）`]]);
+  const segs=[['',`全部（${all.length}）`],['win',`勝訴（${n(win)}）`],['lose',`敗訴（${n(d=>!win(d))}）`]];
+  const renderSeg=()=>$('rseg').replaceChildren(...segs.map(([v,t])=>{const b=el('button',resFilter==v?'active':'',t);b.onclick=()=>{resFilter=v;renderSeg();draw()};return b}));
+  renderSeg();
   fill('k',[['','全部類型'],...u('kind').map(x=>[x,`${x}（${n(d=>d.kind==x)}）`])]);
   fill('t',[['','全部主題'],...u('topic').map(x=>[x,`${x}（${n(d=>d.topic==x)}）`])]);
-  $('q').oninput=draw;draw();
-}).catch(()=>$('out').replaceChildren(el('p',null,'判決資料載入失敗，請重新整理頁面。')));
+  let timer,ime=false;
+  const sched=()=>{clearTimeout(timer);timer=setTimeout(draw,120)};
+  $('q').oncompositionstart=()=>{ime=true};$('q').oncompositionend=()=>{ime=false;sched()};
+  $('q').oninput=()=>{if(!ime)sched()};
+  draw();
+}).catch(()=>$('out').replaceChildren(el('p','empty-msg','判決資料載入失敗，請重新整理頁面。')));
 </script>
+</body>
 </html>

@@ -1,70 +1,711 @@
 <!DOCTYPE html>
 <html lang="zh-Hant-TW">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="以行政院公共工程委員會契約範本為原始版，快速檢視政府採購契約的差異、風險條款、判決提醒、履約檢核表與主計政風重點。">
 <title>政府採購契約檢視</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#1c2024;--mute:#5f6872;--line:#d9dde1;--soft:#f3f5f6;--accent:#0b5c6b;
---del:#b3261e;--delbg:#ffebe9;--delword:#ffb8b0;--ins:#0f6b3a;--insbg:#e6f8ec;--insword:#a5e6bb;--foldbg:#e8f3f6}
-@media(prefers-color-scheme:dark){:root{--bg:#15181a;--fg:#e6e8ea;--mute:#a0a8b0;--line:#353b40;--soft:#1f2427;--accent:#6cc3d3;
---del:#ff9c94;--delbg:#35191a;--delword:#7d2b28;--ins:#83dba8;--insbg:#12301f;--insword:#1f6a3d;--foldbg:#18303a}}
+:root{
+  color-scheme:light dark;
+  --canvas:#f5f6f4;
+  --surface:#ffffff;
+  --surface-2:#f8f9fa;
+  --fg:#181c20;
+  --fg-2:#3f4852;
+  --mute:#636e7b;
+  --line:#e1e5e9;
+  --line-2:#cfd6dd;
+  --accent:#0c5f6e;
+  --accent-hover:#094d59;
+  --accent-soft:#e7f3f5;
+  --del:#b42318;
+  --delbg:#fff1f0;
+  --delword:#ffccc7;
+  --ins:#067647;
+  --insbg:#edfbf2;
+  --insword:#b7ebc9;
+  --warn:#b54708;
+  --warnbg:#fff8eb;
+  --foldbg:#eef5f7;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.03);
+  --shadow-md:0 4px 12px rgba(16,24,40,.06);
+  --radius:10px;
+  --radius-sm:7px;
+  --font-sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;
+  --font-mono:ui-monospace,"SFMono-Regular","Menlo","Consolas",monospace;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --canvas:#101316;
+    --surface:#171c21;
+    --surface-2:#1d2329;
+    --fg:#e8ecef;
+    --fg-2:#c4ccd4;
+    --mute:#8f9aa6;
+    --line:#273038;
+    --line-2:#35404b;
+    --accent:#5ec2d4;
+    --accent-hover:#7ad0df;
+    --accent-soft:#142c33;
+    --del:#ff968f;
+    --delbg:#2d1618;
+    --delword:#6e2422;
+    --ins:#7ae0a4;
+    --insbg:#11291c;
+    --insword:#1b5c37;
+    --warn:#f5b96b;
+    --warnbg:#2b2111;
+    --foldbg:#152a32;
+    --shadow:0 1px 2px rgba(0,0,0,.28);
+    --shadow-md:0 6px 18px rgba(0,0,0,.35);
+  }
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 "PingFang TC","Noto Sans TC",sans-serif}
-header{padding:16px 24px;border-bottom:1px solid var(--line);display:grid;gap:12px}
-h1{font-size:20px;margin:0}
-.pick{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
-label.f{display:grid;font-size:14px;color:var(--mute);flex:1 1 280px;min-width:0}
-select,button,input[type=search]{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;width:100%}
-button{width:auto;cursor:pointer}button:hover{border-color:var(--accent)}
-button:disabled{opacity:.5;cursor:default}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--canvas);
+  color:var(--fg);
+  font:15.5px/1.7 var(--font-sans);
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* Top Header */
+header{
+  background:var(--surface);
+  border-bottom:1px solid var(--line);
+}
+.header-inner{
+  max-width:1360px;
+  margin:0 auto;
+  padding:18px 28px 16px;
+  display:grid;
+  gap:14px;
+}
+.brand-row{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:12px 20px;
+}
+.brand{display:grid;gap:2px}
+h1{
+  font-size:21px;
+  font-weight:700;
+  letter-spacing:-.01em;
+  margin:0;
+  line-height:1.3;
+}
+#sub{font-size:13.5px;color:var(--mute);margin:0}
+.nav-link{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 13px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:var(--surface-2);
+  color:var(--fg-2);
+  font-size:13.5px;
+  font-weight:500;
+  transition:border-color .15s,background .15s,color .15s;
+  white-space:nowrap;
+}
+.nav-link:hover{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+  color:var(--accent);
+  text-decoration:none;
+}
+
+/* Picker Controls */
+.pick{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px 12px;
+  align-items:end;
+}
+label.f{
+  display:grid;
+  gap:4px;
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--mute);
+  flex:1 1 260px;
+  min-width:0;
+}
+select,button,input[type=search]{
+  font:inherit;
+  font-size:14.5px;
+  color:var(--fg);
+  background:var(--surface);
+  border:1px solid var(--line-2);
+  border-radius:var(--radius-sm);
+  padding:7px 11px;
+  width:100%;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+}
+select:hover,input[type=search]:hover{border-color:var(--mute)}
+button{
+  width:auto;
+  cursor:pointer;
+  font-weight:500;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  white-space:nowrap;
+}
+button:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+button:disabled{opacity:.45;cursor:default;pointer-events:none}
+button.primary{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+  padding:7px 15px;
+}
+@media(prefers-color-scheme:dark){button.primary{color:#0b171a;font-weight:600}}
+button.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+@media(prefers-color-scheme:dark){button.primary:hover{color:#0b171a}}
+button.danger{color:var(--del);border-color:var(--line-2)}
+button.danger:hover{background:var(--delbg);border-color:var(--del);color:var(--del)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#sub,#hint,#about{font-size:14px;color:var(--mute);margin:0}
-#bar{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 24px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;z-index:1}
-#bar input[type=search]{width:200px}
-main{padding:0 24px 60px}
-h2{font-size:16px;margin:24px 0 0;padding:8px 12px;background:var(--soft);border:1px solid var(--line);border-radius:6px 6px 0 0}
-h2 small{font-weight:400;color:var(--mute);font-size:14px}
-.file{border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;overflow:hidden}
-.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.c{display:grid;grid-template-columns:84px 16px minmax(0,1fr);gap:0 8px;padding:4px 12px;overflow-wrap:anywhere;align-content:start}
+
+/* Status & Privacy Notices */
+#hint{
+  font-size:13.5px;
+  color:var(--fg-2);
+  margin:0;
+  padding:8px 12px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+}
+#hint:empty{display:none}
+#about{font-size:12.5px;color:var(--mute);margin:0}
+
+/* Sticky Toolbar & Mode Tabs */
+#bar{
+  position:sticky;
+  top:0;
+  z-index:10;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.bar-inner{
+  max-width:1360px;
+  margin:0 auto;
+  padding:10px 28px;
+  display:grid;
+  gap:10px;
+}
+.bar-top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 14px;
+}
+.tabs{
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px;
+  background:var(--canvas);
+  padding:3px;
+  border-radius:9px;
+  border:1px solid var(--line);
+}
+.tab{
+  border:0;
+  background:transparent;
+  color:var(--fg-2);
+  padding:5px 12px;
+  border-radius:6px;
+  font-size:13.5px;
+  font-weight:500;
+  gap:5px;
+}
+.tab:hover{background:var(--surface-2);color:var(--fg)}
+.tab.active{
+  background:var(--surface);
+  color:var(--accent);
+  font-weight:600;
+  box-shadow:var(--shadow);
+}
+.tab .cnt{
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  padding:0 6px;
+  border-radius:999px;
+  background:var(--surface-2);
+  color:var(--mute);
+}
+.tab.active .cnt{background:var(--accent-soft);color:var(--accent)}
+
+.actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.seg{
+  display:inline-flex;
+  background:var(--canvas);
+  padding:2px;
+  border-radius:var(--radius-sm);
+  border:1px solid var(--line);
+}
+.seg button{
+  border:0;
+  background:transparent;
+  color:var(--mute);
+  padding:4px 10px;
+  border-radius:5px;
+  font-size:13px;
+}
+.seg button.active{
+  background:var(--surface);
+  color:var(--fg);
+  font-weight:600;
+  box-shadow:var(--shadow);
+}
+.actions .btn-sm{padding:5px 11px;font-size:13.5px}
+
+/* Filter Chips Row */
+.bar-filters{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+}
+.chip{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 10px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  font-size:13px;
+  color:var(--fg-2);
+  cursor:pointer;
+  user-select:none;
+  transition:border-color .15s,background .15s,opacity .15s;
+}
+.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:var(--mute)}
+.chip[data-k="修改"] .dot{background:var(--accent)}
+.chip[data-k="新增"] .dot{background:var(--ins)}
+.chip[data-k="刪除"] .dot{background:var(--del)}
+.chip[data-k="移動"] .dot{background:#6b7280}
+.chip[data-k="填空"] .dot{background:var(--warn)}
+.chip[data-k="判決提醒"] .dot{background:var(--del)}
+.chip.on{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+  color:var(--fg);
+  font-weight:500;
+}
+.chip:not(.on){opacity:.62}
+.chip:hover{opacity:1;border-color:var(--accent)}
+.chip .num{font-variant-numeric:tabular-nums;color:var(--mute);font-size:12px}
+.chip.on .num{color:var(--accent)}
+.search-wrap{
+  margin-left:auto;
+  position:relative;
+  flex:0 1 240px;
+  min-width:160px;
+}
+.search-wrap input[type=search]{
+  padding:5px 10px 5px 30px;
+  font-size:13.5px;
+  border-radius:999px;
+  background:var(--surface-2);
+}
+.search-wrap svg{
+  position:absolute;
+  left:10px;
+  top:50%;
+  transform:translateY(-50%);
+  width:14px;
+  height:14px;
+  color:var(--mute);
+  pointer-events:none;
+}
+
+/* Main Content */
+main{
+  max-width:1360px;
+  margin:0 auto;
+  padding:16px 28px 72px;
+}
+
+/* Empty Dropzone */
+.dropzone{
+  margin:36px auto;
+  max-width:560px;
+  padding:48px 28px;
+  background:var(--surface);
+  border:2px dashed var(--line-2);
+  border-radius:16px;
+  text-align:center;
+  display:grid;
+  justify-items:center;
+  gap:10px;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,transform .15s;
+  box-shadow:var(--shadow);
+}
+.dropzone:hover{border-color:var(--accent);background:var(--accent-soft)}
+.dropzone svg{width:38px;height:38px;color:var(--accent)}
+.dropzone strong{font-size:17px;color:var(--fg)}
+.dropzone p{margin:0;font-size:13.5px;color:var(--mute);max-width:400px}
+
+/* Section Cards */
+h2{
+  font-size:15.5px;
+  font-weight:700;
+  margin:22px 0 0;
+  padding:10px 16px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius) var(--radius) 0 0;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:6px 10px;
+}
+h2 small{font-weight:500;color:var(--mute);font-size:13px}
+h2[id]{scroll-margin-top:120px}
+.file{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-top:0;
+  border-radius:0 0 var(--radius) var(--radius);
+  overflow:hidden;
+  box-shadow:var(--shadow);
+}
+
+/* Diff Grid */
+.row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  border-top:1px solid var(--line);
+}
+.row:first-child{border-top:0}
+.c{
+  display:grid;
+  grid-template-columns:76px 14px minmax(0,1fr);
+  gap:0 8px;
+  padding:7px 14px;
+  overflow-wrap:anywhere;
+  align-content:start;
+}
 .c+.c{border-left:1px solid var(--line)}
-.lb{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
-.minus{background:var(--delbg)}.plus{background:var(--insbg)}.empty{background:var(--soft)}
-.minus .s{color:var(--del)}.plus .s{color:var(--ins)}
-del{background:var(--delword);text-decoration:none;border-radius:2px}ins{background:var(--insword);text-decoration:none;border-radius:2px}
-.n{padding:2px 12px 6px 120px;font-size:14px;color:var(--mute);background:var(--soft)}
+.lb{
+  color:var(--mute);
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  line-height:1.95;
+  overflow-wrap:anywhere;
+}
+.s{font-family:var(--font-mono);font-weight:700;text-align:center}
+.minus{background:var(--delbg)}
+.plus{background:var(--insbg)}
+.empty{background:var(--surface-2)}
+.minus .s{color:var(--del)}
+.plus .s{color:var(--ins)}
+del{background:var(--delword);text-decoration:none;border-radius:3px;padding:0 2px}
+ins{background:var(--insword);text-decoration:none;border-radius:3px;padding:0 2px}
+
+/* Annotations / Judge / Case Callouts */
+.n{
+  padding:6px 16px 8px 112px;
+  font-size:13.5px;
+  color:var(--fg-2);
+  background:var(--surface-2);
+  border-top:1px solid var(--line);
+}
 .n b{font-weight:600;color:var(--fg)}
-.j{margin:2px 0}.refs a{margin-right:12px;white-space:nowrap}.lesson{padding:8px 12px;border-bottom:1px solid var(--line)}.n .bad{color:var(--del)}.n .good{color:var(--ins)}
-.fold{display:block;width:100%;border:0;border-radius:0;background:var(--foldbg);color:var(--accent);text-align:left;font-size:14px;padding:4px 12px}
-.uni .row{grid-template-columns:minmax(0,1fr)}.uni .c+.c{border-left:0}.uni .empty,.uni .same .c:first-child{display:none}
-.scroll{overflow-x:auto;margin-top:12px}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;font-weight:400;white-space:nowrap}
-tr:first-child th{background:var(--soft);font-size:14px;color:var(--mute)}td{font-variant-numeric:tabular-nums}.warn{color:var(--del);font-weight:600}a{color:var(--accent)}
-.sec{padding:6px 12px;font-size:14px;color:var(--mute);background:var(--soft);border-bottom:1px solid var(--line)}h2[id]{scroll-margin-top:72px}
-.miss{margin:20px 0 0;padding:0 0 0 20px}
-.todo{padding:10px 12px;border-bottom:1px solid var(--line)}.todo:last-child{border-bottom:0}.todo label{display:flex;gap:8px;align-items:baseline}.todo p{margin:2px 0 6px}.todo .why{margin:2px 0 6px 24px;font-size:14px;color:var(--mute)}
-.todo textarea{display:block;width:calc(100% - 24px);margin:0 0 6px 24px;font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;resize:vertical;field-sizing:content}
-.todo h3{font-size:16px;margin:0}
-.none{color:var(--mute)}
-body.drag{outline:3px dashed var(--accent);outline-offset:-8px}
-@media(max-width:700px){.row{grid-template-columns:minmax(0,1fr)}.c+.c{border-left:0}.empty,.same .c:first-child{display:none}.n{padding-left:12px}header,#bar,main{padding-left:16px;padding-right:16px}}
-@media print{header .pick,#bar{display:none}.row{break-inside:avoid}*{print-color-adjust:exact}}
+.badge{
+  display:inline-block;
+  font-size:12px;
+  font-weight:600;
+  padding:1px 7px;
+  border-radius:999px;
+  background:var(--canvas);
+  border:1px solid var(--line);
+  color:var(--fg-2);
+  margin-right:6px;
+  vertical-align:1px;
+}
+.badge.bad{background:var(--delbg);border-color:transparent;color:var(--del)}
+.badge.good{background:var(--insbg);border-color:transparent;color:var(--ins)}
+.badge.warn{background:var(--warnbg);border-color:transparent;color:var(--warn)}
+.j{margin:4px 0}
+.j:first-child{margin-top:0}
+.j:last-child{margin-bottom:0}
+.refs{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:4px}
+.refs a{
+  display:inline-flex;
+  align-items:center;
+  font-size:12.5px;
+  padding:1px 8px;
+  border-radius:999px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  white-space:nowrap;
+}
+.refs a:hover{text-decoration:none;filter:brightness(.95)}
+.lesson{
+  padding:10px 16px;
+  background:var(--warnbg);
+  border-bottom:1px solid var(--line);
+  font-size:14px;
+  color:var(--fg);
+}
+
+/* Fold Button */
+.fold{
+  display:block;
+  width:100%;
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+  background:var(--foldbg);
+  color:var(--accent);
+  text-align:left;
+  justify-content:flex-start;
+  font-size:13.5px;
+  font-weight:500;
+  padding:7px 16px;
+}
+.fold:first-child{border-top:0}
+.fold:hover{background:var(--accent-soft);color:var(--accent)}
+
+/* Single Column Mode */
+.uni .row{grid-template-columns:minmax(0,1fr)}
+.uni .c+.c{border-left:0;border-top:1px dashed var(--line)}
+.uni .empty,.uni .same .c:first-child{display:none}
+
+/* Summary Table (Risk) */
+.scroll{
+  overflow-x:auto;
+  margin-top:14px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{
+  border-bottom:1px solid var(--line);
+  padding:9px 12px;
+  text-align:left;
+  font-weight:400;
+  white-space:nowrap;
+}
+tr:last-child th,tr:last-child td{border-bottom:0}
+tr:first-child th{
+  background:var(--surface-2);
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--mute);
+}
+tbody tr:not(:first-child):hover{background:var(--surface-2)}
+td{font-variant-numeric:tabular-nums}
+td.num-col,th.num-col{text-align:right}
+.warn{color:var(--del);font-weight:600}
+.ok{color:var(--ins);font-weight:500}
+
+/* Sub-section Header inside Risk/Case/Check/Agency */
+.sec{
+  padding:6px 16px;
+  font-size:13px;
+  font-weight:600;
+  color:var(--mute);
+  background:var(--surface-2);
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+.sec:first-child{border-top:0}
+
+/* Missing / Extra Lists */
+.miss{
+  margin:0;
+  padding:12px 16px 12px 34px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-top:0;
+  border-radius:0 0 var(--radius) var(--radius);
+  box-shadow:var(--shadow);
+  display:grid;
+  gap:6px;
+}
+
+/* Checklist & Agency Cards */
+.todo{
+  padding:14px 16px;
+  border-bottom:1px solid var(--line);
+  transition:background .15s;
+}
+.todo:last-child{border-bottom:0}
+.todo.done-item{background:var(--surface-2)}
+.todo.done-item label span{text-decoration:line-through;color:var(--mute)}
+.todo label{
+  display:flex;
+  gap:10px;
+  align-items:flex-start;
+  cursor:pointer;
+  font-weight:500;
+}
+.todo label input[type=checkbox]{
+  margin-top:5px;
+  width:16px;
+  height:16px;
+  accent-color:var(--accent);
+  flex-shrink:0;
+}
+.todo p{margin:4px 0 8px}
+.todo .why{margin:4px 0 8px 26px;font-size:13.5px;color:var(--mute)}
+.todo textarea{
+  display:block;
+  width:calc(100% - 26px);
+  margin:0 0 8px 26px;
+  font:inherit;
+  font-size:13.5px;
+  color:var(--fg);
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  padding:6px 10px;
+  resize:vertical;
+  field-sizing:content;
+  transition:border-color .15s,background .15s;
+}
+.todo textarea:focus{background:var(--surface);border-color:var(--accent);outline:none}
+.todo h3{font-size:15.5px;font-weight:700;margin:0 0 8px}
+.todo .fold{margin-top:8px;border:1px solid var(--line);border-radius:var(--radius-sm)}
+.agency-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  gap:10px 18px;
+  margin-bottom:8px;
+}
+.agency-box{
+  padding:9px 12px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  font-size:14px;
+}
+.agency-box b{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
+.prog{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  margin-left:auto;
+  font-size:13px;
+  font-weight:500;
+  color:var(--mute);
+}
+.prog-bar{
+  width:84px;
+  height:6px;
+  border-radius:999px;
+  background:var(--line);
+  overflow:hidden;
+}
+.prog-bar i{
+  display:block;
+  height:100%;
+  background:var(--ins);
+  border-radius:999px;
+  transition:width .2s ease;
+}
+
+.intro{
+  margin:8px 0 4px;
+  padding:10px 14px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  font-size:13.5px;
+  color:var(--mute);
+}
+.none{color:var(--mute);font-size:14px}
+
+/* Drag Overlay */
+body.drag::after{
+  content:"放開以加入合約（.docx）";
+  position:fixed;
+  inset:12px;
+  z-index:99;
+  display:grid;
+  place-items:center;
+  background:color-mix(in srgb,var(--accent-soft) 92%,transparent);
+  border:2.5px dashed var(--accent);
+  border-radius:16px;
+  font-size:20px;
+  font-weight:700;
+  color:var(--accent);
+  pointer-events:none;
+}
+
+@media(max-width:780px){
+  .header-inner,.bar-inner,main{padding-left:16px;padding-right:16px}
+  .row{grid-template-columns:minmax(0,1fr)}
+  .c+.c{border-left:0;border-top:1px dashed var(--line)}
+  .empty,.same .c:first-child{display:none}
+  .n{padding-left:14px}
+  .search-wrap{margin-left:0;flex:1 1 100%}
+  .todo textarea{width:100%;margin-left:0}
+  .todo .why{margin-left:0}
+}
+@media print{
+  body{background:#fff}
+  header .pick,header .nav-link,#bar{display:none}
+  .file,.scroll{box-shadow:none}
+  .row{break-inside:avoid}
+  *{print-color-adjust:exact}
+}
 </style>
+</head>
+<body>
 <header>
-  <h1>政府採購契約檢視</h1>
-  <p id="sub">投標、簽約前找出和工程會範本的差異與風險；履約時查條文、判決，逐項檢核。</p>
-  <a href="judgments.html">政府採購判決整理</a>
-  <div class="pick">
-    <label class="f">合約<select id="b"></select></label>
-    <label class="f">原始版（工程會範本）<select id="a"></select></label>
-    <button id="add">加入合約…</button><button id="del" hidden>移除這份合約</button><input type="file" id="file" accept=".docx,.doc,.odt" multiple hidden>
+  <div class="header-inner">
+    <div class="brand-row">
+      <div class="brand">
+        <h1>政府採購契約檢視</h1>
+        <p id="sub">投標、簽約前找出和工程會範本的差異與風險；履約時查條文、判決，逐項檢核。</p>
+      </div>
+      <a class="nav-link" href="judgments.html">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        政府採購判決整理
+      </a>
+    </div>
+    <div class="pick">
+      <label class="f">合約<select id="b"></select></label>
+      <label class="f">原始版（工程會範本）<select id="a"></select></label>
+      <button id="add" class="primary">加入合約…</button>
+      <button id="del" class="danger" hidden>移除這份合約</button>
+      <input type="file" id="file" accept=".docx,.doc,.odt" multiple hidden>
+    </div>
+    <p id="hint" role="status"></p>
+    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
   </div>
-  <p id="hint" role="status"></p>
-  <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
 </header>
 <div id="bar" hidden></div>
 <main id="out"></main>
 <script>
 const $=id=>document.getElementById(id), KINDS=['修改','新增','刪除','移動','填空'];
+const MODES=[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒'],['check','履約檢核表'],['agency','機關重點']];
 const KEEP=['risk','case','check','agency']; // 換合約時保留的檢視
 let base='', rows=[], secs=[], risk=[], cases=[], agency=[], low=false, mode='para', uni=false, show=new Set(['修改','新增','刪除','移動','判決提醒']), seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -88,6 +729,15 @@ function fill(sel,groups,val){
     g.append(...names.map(n=>{const o=el('option',null,n.replace(/\.\w+$/,''));o.value=dir+'/'+n;return o}));return g}));
   if(val)sel.value=val;
 }
+function emptyState(){
+  const z=el('div','dropzone');z.tabIndex=0;z.setAttribute('role','button');
+  z.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
+  z.append(el('strong',null,'把合約拖曳到這裡，或點此選擇檔案'),
+    el('p',null,WEB?'支援 .docx 檔。合約只在你的瀏覽器裡讀取與比對，不會上傳至任何伺服器。':'支援 .docx、.doc、.odt 檔，或直接放入 contracts/ 資料夾。'));
+  z.onclick=()=>$('file').click();
+  z.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('file').click()}};
+  return z;
+}
 let docs;
 async function refresh(pick){
   docs=await api('/api/docs');
@@ -96,7 +746,7 @@ async function refresh(pick){
   const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
   // 選定的原始版記在這個瀏覽器；檔案已不在就回到自動
   $('a').value=localStorage.getItem('base')||'auto';if(!$('a').value)$('a').value='auto';
-  if(!docs.contracts.length){hint('還沒有合約。把 .docx 拖進視窗，或按「加入合約」。');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren();return}
+  if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
   await suggest();
 }
 async function suggest(){
@@ -116,22 +766,58 @@ async function run(msg=''){
     hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
-function pick(label,opts,val,fn){const s=el('select');s.setAttribute('aria-label',label);s.style.width='auto';
-  s.append(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));s.value=val;s.onchange=()=>fn(s.value);return s}
+function tabBadge(v){
+  if(v=='case'){const n=rows.filter(warned).length;return n?String(n):''}
+  if(v=='risk'){const n=risk.reduce((s,k)=>s+judged(k.rows.map(i=>rows[i]),'不利'),0);return n?String(n):''}
+  if(v=='check'){const xs=todos().flatMap(([,a])=>a);return xs.length?`${xs.filter(x=>x.done).length}/${xs.length}`:''}
+  return '';
+}
 function bar(){
-  const q=el('input');q.type='search';q.id='q';q.placeholder='搜尋條文';q.setAttribute('aria-label','搜尋條文');
-  let timer,ime=false;
-  const sched=()=>{clearTimeout(timer);timer=setTimeout(draw,120)};
-  q.oncompositionstart=()=>{ime=true};q.oncompositionend=()=>{ime=false;sched()};
-  q.oninput=()=>{if(!ime)sched()};
-  const csv=el('button',null,'匯出 CSV');csv.onclick=exportCsv;
-  const pr=el('button',null,'列印');pr.onclick=()=>print();
-  const kinds=[...KINDS,'判決提醒'].map(k=>{const l=el('label'),c=el('input');c.type='checkbox';c.checked=show.has(k);
-    c.onchange=()=>{c.checked?show.add(k):show.delete(k);draw()};l.append(c,` ${k} ${rows.filter(r=>k=='判決提醒'?warned(r):r.status==k).length}`);return l});
-  $('bar').replaceChildren(
-    pick('比對方式',[['para','逐段比對'],['sec','逐條對照'],['risk','風險條款'],['case','判決提醒'],['check','履約檢核表'],['agency','機關重點']],mode,v=>{mode=v;bar();draw()}),
-    pick('版面',[['','並排'],['1','單欄']],uni?'1':'',v=>{uni=!!v;draw()}),
-    ...(mode=='para'?[...kinds,q,csv]:mode=='sec'?[]:[csv]),pr);
+  const inner=el('div','bar-inner'), top=el('div','bar-top');
+  const tabs=el('div','tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','檢視方式');
+  for(const [v,t] of MODES){
+    const b=el('button','tab'+(mode==v?' active':''),t);
+    b.setAttribute('role','tab');b.setAttribute('aria-selected',String(mode==v));
+    const cnt=tabBadge(v);if(cnt)b.append(el('span','cnt',cnt));
+    b.onclick=()=>{if(mode!=v){mode=v;bar();draw()}};
+    tabs.append(b);
+  }
+  const actions=el('div','actions');
+  const seg=el('div','seg');seg.setAttribute('aria-label','版面');
+  for(const [v,t] of [[false,'並排'],[true,'單欄']]){
+    const b=el('button',uni==v?'active':'',t);
+    b.onclick=()=>{if(uni!=v){uni=v;bar();draw()}};
+    seg.append(b);
+  }
+  actions.append(seg);
+  if(mode!='sec'){const csv=el('button','btn-sm','匯出 CSV');csv.onclick=exportCsv;actions.append(csv)}
+  const pr=el('button','btn-sm','列印');pr.onclick=()=>print();actions.append(pr);
+  top.append(tabs,actions);
+  inner.append(top);
+
+  if(mode=='para'){
+    const prevQ=$('q')?$('q').value:'';
+    const filters=el('div','bar-filters');
+    for(const k of [...KINDS,'判決提醒']){
+      const on=show.has(k), l=el('label','chip'+(on?' on':''));l.dataset.k=k;
+      const c=el('input');c.type='checkbox';c.checked=on;
+      const num=rows.filter(r=>k=='判決提醒'?warned(r):r.status==k).length;
+      c.onchange=()=>{c.checked?show.add(k):show.delete(k);l.classList.toggle('on',c.checked);draw()};
+      l.append(c,el('span','dot'),k,el('span','num',String(num)));
+      filters.append(l);
+    }
+    const sw=el('div','search-wrap');
+    sw.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+    const q=el('input');q.type='search';q.id='q';q.placeholder='搜尋條文、說明、提醒…';q.setAttribute('aria-label','搜尋條文');q.value=prevQ;
+    let timer,ime=false;
+    const sched=()=>{clearTimeout(timer);timer=setTimeout(draw,120)};
+    q.oncompositionstart=()=>{ime=true};q.oncompositionend=()=>{ime=false;sched()};
+    q.oninput=()=>{if(!ime)sched()};
+    sw.append(q);
+    filters.append(sw);
+    inner.append(filters);
+  }
+  $('bar').replaceChildren(inner);
   $('bar').hidden=false;
 }
 const query=()=>$('q')?$('q').value.trim().toLowerCase():'';
@@ -149,9 +835,9 @@ function diffRow(r){
   const d=el('div','row'+(same?' same':''));
   d.append(r.status=='新增'?cell('empty'):cell(same?'':'minus',r.la,parts('a')),r.status=='刪除'?cell('empty'):cell(same?'':'plus',r.lb,parts('b')));
   f.append(d);
-  if(r.notes.length||r.status=='填空'||r.status=='移動'){const n=el('div','n');n.append(el('b',null,r.status),r.notes.length?'　'+r.notes.join('；'):'');f.append(n)}
-  if(r.judge&&r.judge.length){const n=el('div','n');for(const [e,why] of r.judge){const p=el('p','j');p.append(el('b',{不利:'bad',有利:'good'}[e]||'',e=='注意'?'請注意':'可能'+e),'　'+why);n.append(p)}f.append(n)}
-  if(warned(r)&&!['case','check','agency'].includes(mode)){const n=el('div','n');for(const i of r.cases){const p=el('p','j');p.append(el('b',null,'判決提醒'),`　${cases[i].reason}：${cases[i].tip} `,refs(cases[i]));n.append(p)}f.append(n)}
+  if(r.notes.length||r.status=='填空'||r.status=='移動'){const n=el('div','n');n.append(el('span','badge'+(r.status=='填空'?' warn':''),r.status),r.notes.length?r.notes.join('；'):'');f.append(n)}
+  if(r.judge&&r.judge.length){const n=el('div','n');for(const [e,why] of r.judge){const p=el('p','j');p.append(el('span','badge '+({不利:'bad',有利:'good',注意:'warn'}[e]||''),e=='注意'?'請注意':'可能'+e),why);n.append(p)}f.append(n)}
+  if(warned(r)&&!['case','check','agency'].includes(mode)){const n=el('div','n');for(const i of r.cases){const p=el('p','j');p.append(el('span','badge warn','判決提醒'),`${cases[i].reason}：${cases[i].tip} `,refs(cases[i]));n.append(p)}f.append(n)}
   return f;
 }
 function refs(c){
@@ -160,11 +846,11 @@ function refs(c){
 }
 // 依敗訴原因列出合約現有的條文，與範本相同的也列
 function drawCase(){
-  const out=[el('p','none','曾有廠商因這類條文敗訴，列出來提醒注意。個案事實不同，不代表這份合約會有同樣結果；部分判決未查後續是否上訴或改判。')],no=[];
+  const out=[el('p','intro','曾有廠商因這類條文敗訴，列出來提醒注意。個案事實不同，不代表這份合約會有同樣結果；部分判決未查後續是否上訴或改判。')],no=[];
   cases.forEach((c,i)=>{
     const list=rows.filter(r=>(r.cases||[]).includes(i));
     if(!list.length){no.push(c);return}
-    const h=el('h2',null,c.reason+' ');h.append(el('small',null,`合約有 ${list.length} 段`));
+    const h=el('h2',null,c.reason);h.append(el('small',null,`合約有 ${list.length} 段`));
     const box=el('div','file'),n=el('div','lesson',c.tip+' ');n.append(refs(c));box.append(n,bySec(list));out.push(h,box);
   });
   if(no.length){out.push(el('h2',null,`合約裡沒找到相關條文的敗訴原因（${no.length}）`));const u=el('ul','miss');
@@ -185,19 +871,28 @@ function todos(){
   return old.length?[...g,['先前的紀錄（目前的合約沒有對應條文）',old]]:g;
 }
 function drawCheck(){
-  const p=el('p','none','依合約現有的條文，列出判決裡廠商吃虧或站得住腳的關鍵。勾選與備註只存在這個瀏覽器，清除瀏覽資料會不見，重要內容請匯出 CSV。不提醒期限，也不是完整的履約義務清單。'),out=[p];
+  const p=el('p','intro','依合約現有的條文，列出判決裡廠商吃虧或站得住腳的關鍵。勾選與備註只存在這個瀏覽器，清除瀏覽資料會不見，重要內容請匯出 CSV。不提醒期限，也不是完整的履約義務清單。'),out=[p];
   for(const [name,items] of todos()){
-    const h=el('h2',null,name+' '),n=el('small'),box=el('div','file'),count=()=>n.textContent=`完成 ${items.filter(x=>x.done).length}／${items.length}`;
-    count();h.append(n);
+    const h=el('h2',null,name),prog=el('span','prog'),n=el('span'),pb=el('span','prog-bar'),fillBar=el('i');
+    pb.append(fillBar);prog.append(n,pb);
+    const box=el('div','file'),count=()=>{
+      const done=items.filter(x=>x.done).length;
+      n.textContent=`完成 ${done}／${items.length}`;
+      fillBar.style.width=(items.length?Math.round(done/items.length*100):0)+'%';
+      const tabCnt=document.querySelector('.tab.active .cnt');
+      if(tabCnt)tabCnt.textContent=tabBadge('check');
+    };
+    count();h.append(prog);
     for(const x of items){
-      const d=el('div','todo'),l=el('label'),c=el('input'),t=el('textarea');c.type='checkbox';c.checked=x.done;l.append(c,el('span',null,x.text));
+      const d=el('div','todo'+(x.done?' done-item':'')),l=el('label'),c=el('input'),t=el('textarea');c.type='checkbox';c.checked=x.done;l.append(c,el('span',null,x.text));
       t.rows=1;t.placeholder='備註，例如公文文號、日期、負責人';t.setAttribute('aria-label','備註：'+x.text);t.value=x.note;
-      c.onchange=()=>{x.done=c.checked;save(x.text,x.done,x.note);count()};t.oninput=()=>{x.note=t.value;save(x.text,x.done,x.note)};
+      c.onchange=()=>{x.done=c.checked;d.classList.toggle('done-item',x.done);save(x.text,x.done,x.note);count()};
+      t.oninput=()=>{x.note=t.value;save(x.text,x.done,x.note)};
       d.append(l);
       if(x.c){const w=el('p','why',`避免「${x.c.reason}」 `);w.append(refs(x.c));d.append(w)}
       d.append(t);if(x.c)d.append(fold([x.list],`⋯ 看合約相關條文 ${x.list.length} 段`,bySec));box.append(d);
     }
-    if(!items.length)box.append(el('p','todo','合約裡沒找到相關條文。'));
+    if(!items.length)box.append(el('p','todo none','合約裡沒找到相關條文。'));
     out.push(h,box);
   }
   return out;
@@ -205,14 +900,20 @@ function drawCheck(){
 // 機關重點：主計、政風各看什麼。契約本來就不會寫的（clause 為 false）只列說明；該有卻找不到的要標出來
 const agencyRows=i=>rows.filter(r=>(r.agency||[]).includes(i));
 function drawAgency(){
-  const out=[el('p','none','主計、政風審閱或監辦採購時的重點，機關可用來自我檢查，廠商可以先準備。監辦看的是程序是否合法，規格、底價、驗收方法等實質事項由業務與採購單位負責。法規為 2026-12-30 查得的現行條文，各機關另有內部規定；依關鍵字找條文，可能漏列或多列。')];
+  const out=[el('p','intro','主計、政風審閱或監辦採購時的重點，機關可用來自我檢查，廠商可以先準備。監辦看的是程序是否合法，規格、底價、驗收方法等實質事項由業務與採購單位負責。法規為 2026-12-30 查得的現行條文，各機關另有內部規定；依關鍵字找條文，可能漏列或多列。')];
   for(const u of new Set(agency.map(x=>x.unit))){
-    const box=el('div','file');out.push(el('h2',null,u),box);
+    const box=el('div','file'), items=agency.filter(x=>x.unit==u);
+    const h=el('h2',null,u);h.append(el('small',null,`${items.length} 項重點`));
+    out.push(h,box);
     agency.forEach((x,i)=>{
       if(x.unit!=u)return;
-      const d=el('div','todo'),list=agencyRows(i),line=(k,v)=>{const p=el('p');p.append(el('b',null,k),'　'+v);return p},law=el('p','refs');
+      const d=el('div','todo'),list=agencyRows(i);
+      const grid=el('div','agency-grid');
+      const mkBox=(k,v)=>{const b=el('div','agency-box');b.append(el('b',null,k),v);return b};
+      grid.append(mkBox('機關看什麼',x.look),mkBox('廠商準備',x.prep));
+      const law=el('p','refs');law.style.margin='4px 0 0';
       law.append(...x.refs.map(([name,code,no])=>{const a=el('a',null,name.replace(/ (\S+)$/,'第 $1 條'));a.href=`https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=${code}&flno=${no}`;a.target='_blank';a.rel='noopener noreferrer';return a}));
-      d.append(el('h3',null,x.title),line('機關看什麼',x.look),line('廠商準備',x.prep),law);
+      d.append(el('h3',null,x.title),grid,law);
       if(list.length)d.append(fold([list],`⋯ 看合約相關條文 ${list.length} 段`,bySec));
       else if(x.clause)d.append(el('p','warn','合約沒找到相關條文，請確認是否需要約定。'));
       box.append(d);
@@ -233,14 +934,14 @@ function drawPara(){
   while(i<rows.length){
     let j=i;while(j<rows.length&&rows[j].sec==rows[i].sec)j++;
     const g=rows.slice(i,j),n=g.filter(r=>hit(r,q)).length;
-    if(n){const h=el('h2',null,g[0].sec+' ');h.append(el('small',null,`${n} 處`));
+    if(n){const h=el('h2',null,g[0].sec);h.append(el('small',null,`${n} 處`));
       const box=el('div','file');let hid=[];
       const flush=()=>{if(hid.length&&!q)box.append(fold(hid,`⋯ 展開 ${hid.length} 段${hid.every(r=>r.status=='相同')?'相同':'未顯示'}條文`,diffRow));hid=[]};
       for(const r of g)if(hit(r,q)){flush();box.append(diffRow(r))}else hid.push(r);
       flush();out.push(h,box)}
     i=j;
   }
-  return out.length?out:[el('p','none','沒有符合條件的條文。')];
+  return out.length?out:[el('p','intro','沒有符合條件的條文。')];
 }
 function drawSec(){
   const out=[],miss=secs.filter(s=>!s.b),extra=secs.filter(s=>!s.a),both=secs.filter(s=>s.a&&s.b),all=[...both,...extra,...miss];
@@ -249,7 +950,7 @@ function drawSec(){
     u.append(...xs.map(s=>{const li=el('li'),a=el('a',null,s[k]);a.href='#'+ids.get(s);li.append(a);return li}));out.push(u)};
   list('範本有、合約找不到對應的條',miss,'a');list('合約獨有的條',extra,'b');
   for(const s of all){
-    const h=el('h2',null,(s.b||s.a)+' ');h.id=ids.get(s);h.append(el('small',null,s.a&&s.b?`對應原始版「${s.a}」`:s.b?'合約獨有':'合約沒有對應'));
+    const h=el('h2',null,(s.b||s.a));h.id=ids.get(s);h.append(el('small',null,s.a&&s.b?`對應原始版「${s.a}」`:s.b?'合約獨有':'合約沒有對應'));
     const rowsOf=()=>Array.from({length:Math.max(s.pa.length,s.pb.length)},(_,i)=>{const d=el('div','row'),x=s.pa[i],y=s.pb[i];
       d.append(x?cell(x[2]?'':'minus',x[0],[x[1]]):cell('empty'),y?cell(y[2]?'':'plus',y[0],[y[1]]):cell('empty'));return d});
     const box=el('div','file');box.append(...(Math.max(s.pa.length,s.pb.length)>12||!s.b?[fold([0],`⋯ 展開條文（原始版 ${s.pa.length} 段、合約 ${s.pb.length} 段）`,()=>{const f=document.createDocumentFragment();f.append(...rowsOf());return f})]:rowsOf()));
@@ -261,19 +962,22 @@ function drawSec(){
 const SAME=['相同','移動'];
 const riskRows=(k,ss)=>k.rows.map(i=>rows[i]).filter(r=>ss.includes(r.status));
 function drawRisk(){
-  const out=[el('p','none','依條名與關鍵字挑出，可能漏列或多列。「可能不利／有利」是依履約爭議用語字典、以廠商角度標示，沒有標示不代表沒有風險，請看原文判斷。')],t=el('table'),head=el('tr');
-  head.append(...['類別','修改','填空','新增','刪除','相同','可能不利','可能有利','結果'].map(x=>{const h=el('th',null,x);h.scope='col';return h}));t.append(head);
+  const out=[el('p','intro','依條名與關鍵字挑出，可能漏列或多列。「可能不利／有利」是依履約爭議用語字典、以廠商角度標示，沒有標示不代表沒有風險，請看原文判斷。')],t=el('table'),head=el('tr');
+  head.append(...['類別','修改','填空','新增','刪除','相同','可能不利','可能有利','結果'].map((x,i)=>{const h=el('th',i>0&&i<8?'num-col':'',x);h.scope='col';return h}));t.append(head);
   const wrap=el('div','scroll');wrap.append(t);out.push(wrap);
   risk.forEach((k,n)=>{
     const cnt=s=>riskRows(k,s).length,changed=riskRows(k,['修改','填空','新增']),gone=riskRows(k,['刪除']),same=riskRows(k,SAME).filter(r=>!warned(r));
     const state=!k.b?'合約找不到這類條款':changed.length||gone.length?'與範本不同':'與範本相同';
     const tr=el('tr'),a=el('a',null,k.name),th=el('th');a.href='#risk'+n;th.scope='row';th.append(a);
-    tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td',null,cnt(s))),...['不利','有利'].map(e=>el('td',null,judged(k.rows.map(i=>rows[i]),e))),el('td',k.b?'':'warn',state));t.append(tr);
-    const h=el('h2',null,k.name+' ');h.id='risk'+n;h.append(el('small',null,state));
+    const allR=k.rows.map(i=>rows[i]), badN=judged(allR,'不利'), goodN=judged(allR,'有利');
+    const badTd=el('td','num-col');badTd.append(badN?el('span','badge bad',String(badN)):'0');
+    const goodTd=el('td','num-col');goodTd.append(goodN?el('span','badge good',String(goodN)):'0');
+    tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td','num-col',String(cnt(s)))),badTd,goodTd,el('td',!k.b?'warn':changed.length||gone.length?'':'ok',state));t.append(tr);
+    const h=el('h2',null,k.name);h.id='risk'+n;h.append(el('small',null,state));
     const box=el('div','file');
     const group=(list,text)=>{if(list.length)box.append(fold([list],text,bySec))};
     // 文字相同但有判決提醒的不收合
-    const open=(...ss)=>k.rows.map(i=>rows[i]).filter(r=>ss.includes(r.status)||SAME.includes(r.status)&&warned(r));
+    const open=(...ss)=>allR.filter(r=>ss.includes(r.status)||SAME.includes(r.status)&&warned(r));
     if(low){box.append(bySec(open('修改','填空','新增')));group(gone,`⋯ 展開範本的這類條文 ${gone.length} 段（合約沒有相同或相近的段落）`)}
     else box.append(bySec(open('修改','填空','新增','刪除')));
     group(same,`⋯ 展開 ${same.length} 段文字相同的條文`);
@@ -285,7 +989,8 @@ function draw(){$('out').className=uni?'uni':'';$('out').replaceChildren(...(mod
 function exportCsv(){
   const c=s=>{s=String(s);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；'),(r.cases||[]).map(i=>`${cases[i].reason}（${cases[i].refs.map(x=>x[0]).join('、')}）`).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷','判決提醒'],R=mode=='risk';
-  const t=mode=='agency'?[['單位','重點','機關看什麼','廠商準備','法規','合約條文'],...agency.map((x,i)=>[x.unit,x.title,x.look,x.prep,x.refs.map(y=>y[0].replace(/ (\S+)$/,'第 $1 條')).join('、'),agencyRows(i).map(r=>`${r.sec} ${r.lb}`).join('；')||(x.clause?'沒找到相關條文':'')])]:mode=='check'?[['階段','完成','檢核事項','備註','要避免的情形','合約條文','參考判決'],...todos().flatMap(([k,xs])=>xs.map(x=>[k,x.done?'是':'',x.text,x.note,x.c?x.c.reason:'',x.c?x.list.map(r=>`${r.sec} ${r.lb}`).join('；'):'',x.c?x.c.refs.map(y=>y[0]).join('、'):'']))]:R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
+  const loc=r=>r.lb?`${r.sec} ${r.lb}`:r.sec;
+  const t=mode=='agency'?[['單位','重點','機關看什麼','廠商準備','法規','合約條文'],...agency.map((x,i)=>[x.unit,x.title,x.look,x.prep,x.refs.map(y=>y[0].replace(/ (\S+)$/,'第 $1 條')).join('、'),agencyRows(i).map(loc).join('；')||(x.clause?'沒找到相關條文':'')])]:mode=='check'?[['階段','完成','檢核事項','備註','要避免的情形','合約條文','參考判決'],...todos().flatMap(([k,xs])=>xs.map(x=>[k,x.done?'是':'',x.text,x.note,x.c?x.c.reason:'',x.c?x.list.map(loc).join('；'):'',x.c?x.c.refs.map(y=>y[0]).join('、'):'']))]:R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
   a.download=($('b').selectedOptions[0]?.textContent||'contract')+({risk:'_風險條款.csv',case:'_判決提醒.csv',check:'_履約檢核表.csv',agency:'_機關重點.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
@@ -307,4 +1012,5 @@ addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.rem
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');upload([...e.dataTransfer.files])});
 refresh().catch(e=>hint(e.message));
 </script>
+</body>
 </html>

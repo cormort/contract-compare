@@ -565,10 +565,10 @@ def load_cases(text):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         m = re.fullmatch(r"(.+?)=([^|]+)\|([^|]+)\|([^|]+)\|([^|]+)", line)
-        refs = [x.strip().split("@") for x in m[4].split(";")] if m else []
+        refs = [[p.strip() for p in x.split("@", 1)] for x in m[4].split(";")] if m else []
         terms = [w.strip() for w in m[1].split(",") if w.strip()] if m else []
-        checks = [x.strip().split(":", 1) for x in m[5].split(";")] if m else []
-        if (not terms or not refs or any(len(x) != 2 or not CASE_ID_RE.fullmatch(x[1]) for x in refs)
+        checks = [[p.strip() for p in x.split(":", 1)] for x in m[5].split(";")] if m else []
+        if (not terms or not refs or any(len(x) != 2 or not x[0] or not CASE_ID_RE.fullmatch(x[1]) for x in refs)
                 or any(len(x) != 2 or x[0] not in ("前", "中") or not x[1] for x in checks)):
             raise ValueError(f"cases.txt 第 {n} 行格式不對：{line}")
         out.append({"reason": m[2].strip(), "tip": m[3].strip(), "refs": refs, "checks": checks,
@@ -577,6 +577,7 @@ def load_cases(text):
 
 
 CASES = load_cases((ROOT / "cases.txt").read_text("utf-8"))
+LAW_REF_RE = re.compile(r"\s*([^@\s][^@]*)@([A-Z]\d{7}),(\d+(?:-\d+)?)\s*")
 
 
 def load_agency(text):
@@ -586,11 +587,12 @@ def load_agency(text):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         f = [x.strip() for x in line.split("|")]
-        refs = [re.fullmatch(r"\s*([^@]+)@([A-Z]\d{7}),(\d+(?:-\d+)?)\s*", x) for x in f[-1].split(";")]
+        refs = [LAW_REF_RE.fullmatch(x) for x in f[-1].split(";")]
         terms = [w.strip() for w in f[4].split(",") if w.strip()] if len(f) == 6 else []
         if not all(f) or not terms or not all(refs):
             raise ValueError(f"agency.txt 第 {n} 行格式不對：{line}")
-        out.append({"unit": f[0], "title": f[1], "look": f[2], "prep": f[3], "refs": [list(m.groups()) for m in refs],
+        out.append({"unit": f[0], "title": f[1], "look": f[2], "prep": f[3],
+                    "refs": [[m[1].strip(), m[2], m[3]] for m in refs],
                     "pat": None if terms == ["-"] else re.compile("|".join(map(_phrase, terms)))})
     return out
 
