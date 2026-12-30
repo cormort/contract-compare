@@ -513,14 +513,14 @@ th,td{
   font-weight:400;
   white-space:nowrap;
 }
-tr:last-child th,tr:last-child td{border-bottom:0}
-tr:first-child th{
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+thead th{
   background:var(--surface-2);
   font-size:12.5px;
   font-weight:600;
   color:var(--mute);
 }
-tbody tr:not(:first-child):hover{background:var(--surface-2)}
+tbody tr:hover{background:var(--surface-2)}
 td{font-variant-numeric:tabular-nums}
 td.num-col,th.num-col{text-align:right}
 .warn{color:var(--del);font-weight:600}
@@ -748,6 +748,9 @@ function emptyState(){
   z.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('file').click()}};
   return z;
 }
+const lsGet=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const lsDel=k=>{try{localStorage.removeItem(k)}catch{}};
 let docs;
 async function refresh(pick){
   docs=await api('/api/docs');
@@ -755,7 +758,7 @@ async function refresh(pick){
   fill($('b'),g,pick);fill($('a'),[g[1],g[0]]);
   const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
   // 選定的原始版記在這個瀏覽器；檔案已不在就回到自動
-  $('a').value=localStorage.getItem('base')||'auto';if(!$('a').value)$('a').value='auto';
+  $('a').value=lsGet('base')||'auto';if(!$('a').value)$('a').value='auto';
   if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];structure={};$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
   await suggest();
 }
@@ -767,7 +770,7 @@ async function suggest(){
     base='templates/'+s.name;const n=s.name.replace(/\.\w+$/,''),pct=x=>Math.floor(x*100);
     const info=s.exact==null?`（相似度 ${pct(s.score)}%）`:`（${pct(s.exact)}% 的段落完全相同；相似度 ${pct(s.cos)}%）`;
     await run(s.score<.05?`沒有相近的範本，先以 ${n} 為原始版。`:`原始版：${n}${info}。`)
-  }catch(e){hint(e.message)}
+  }catch(e){if(my==seq)hint(e.message)}
 }
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
@@ -978,8 +981,8 @@ function drawSec(){
 const SAME=['相同','移動'];
 const riskRows=(k,ss)=>k.rows.map(i=>rows[i]).filter(r=>ss.includes(r.status));
 function drawRisk(){
-  const out=[el('p','intro','依條名與關鍵字挑出，可能漏列或多列。「可能不利／有利」是依履約爭議用語字典、以廠商角度標示，沒有標示不代表沒有風險，請看原文判斷。')],t=el('table'),head=el('tr');
-  head.append(...['類別','修改','填空','新增','刪除','相同','可能不利','可能有利','結果'].map((x,i)=>{const h=el('th',i>0&&i<8?'num-col':'',x);h.scope='col';return h}));t.append(head);
+  const out=[el('p','intro','依條名與關鍵字挑出，可能漏列或多列。「可能不利／有利」是依履約爭議用語字典、以廠商角度標示，沒有標示不代表沒有風險，請看原文判斷。')],t=el('table'),thead=el('thead'),tbody=el('tbody'),head=el('tr');
+  head.append(...['類別','修改','填空','新增','刪除','相同','可能不利','可能有利','結果'].map((x,i)=>{const h=el('th',i>0&&i<8?'num-col':'',x);h.scope='col';return h}));thead.append(head);t.append(thead,tbody);
   const wrap=el('div','scroll');wrap.append(t);out.push(wrap);
   risk.forEach((k,n)=>{
     const cnt=s=>riskRows(k,s).length,changed=riskRows(k,['修改','填空','新增']),gone=riskRows(k,['刪除']),same=riskRows(k,SAME).filter(r=>!warned(r));
@@ -988,7 +991,7 @@ function drawRisk(){
     const allR=k.rows.map(i=>rows[i]), badN=judged(allR,'不利'), goodN=judged(allR,'有利');
     const badTd=el('td','num-col');badTd.append(badN?el('span','badge bad',String(badN)):'0');
     const goodTd=el('td','num-col');goodTd.append(goodN?el('span','badge good',String(goodN)):'0');
-    tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td','num-col',String(cnt(s)))),badTd,goodTd,el('td',!k.b?'warn':changed.length||gone.length?'':'ok',state));t.append(tr);
+    tr.append(th,...[['修改'],['填空'],['新增'],['刪除'],SAME].map(s=>el('td','num-col',String(cnt(s)))),badTd,goodTd,el('td',!k.b?'warn':changed.length||gone.length?'':'ok',state));tbody.append(tr);
     const h=el('h2',null,k.name);h.id='risk'+n;h.append(el('small',null,state));
     const box=el('div','file');
     const group=(list,text)=>{if(list.length)box.append(fold([list],text,bySec))};
@@ -1017,7 +1020,7 @@ function draw(){
   $('out').replaceChildren(...(notice?[notice]:[]),...body);
 }
 function exportCsv(){
-  const c=s=>{s=String(s);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const c=s=>{s=String(s);if(/^[=+@\t\r]/.test(s)||(/^-/.test(s)&&!/^-\d+(?:,\d{3})*(?:\.\d+)?%?$/.test(s)))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const line=r=>[r.sec,r.status,r.la,r.a,r.lb,r.b,r.notes.join('；'),(r.judge||[]).map(j=>j.join('：')).join('；'),(r.cases||[]).map(i=>`${cases[i].reason}（${cases[i].refs.map(x=>x[0]).join('、')}）`).join('；')],top=['條次','類型','原始版編號','原始版條文','合約編號','合約條文','說明','字典判斷','判決提醒'],R=mode=='risk';
   const loc=r=>r.lb?`${r.sec} ${r.lb}`:r.sec;
   const t=mode=='agency'?[['單位','重點','機關看什麼','廠商準備','法規','合約條文'],...agency.map((x,i)=>[x.unit,x.title,x.look,x.prep,x.refs.map(y=>y[0].replace(/ (\S+)$/,'第 $1 條')).join('、'),agencyRows(i).map(loc).join('；')||(x.clause?'沒找到相關條文':'')])]:mode=='check'?[['階段','完成','檢核事項','備註','要避免的情形','合約條文','參考判決'],...todos().flatMap(([k,xs])=>xs.map(x=>[k,x.done?'是':'',x.text,x.note,x.c?x.c.reason:'',x.c?x.list.map(loc).join('；'):'',x.c?x.c.refs.map(y=>y[0]).join('、'):'']))]:R?[['風險類別',...top],...risk.flatMap(k=>[...(k.b?[]:[[k.name,'','合約找不到這類條款','','','','','','','']]),...k.rows.map(i=>[k.name,...line(rows[i])])])]:[top,...(mode=='case'?rows.filter(warned):visible()).map(line)];
@@ -1033,10 +1036,10 @@ async function upload(files){
 }
 if(WEB){$('about').hidden=false;$('file').accept='.docx';hint('正在載入比對程式與範本，第一次約需十幾秒…')}
 $('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(`${WEB?'從這個瀏覽器移除':'從 contracts/ 移除'}「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`))return;
-  try{await api('/api/remove?name='+encodeURIComponent(n),{method:'POST',headers:{'X-Upload':'1'}});localStorage.removeItem(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
+  try{await api('/api/remove?name='+encodeURIComponent(n),{method:'POST',headers:{'X-Upload':'1'}});lsDel(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
 $('add').onclick=()=>$('file').click();
 $('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};
-$('b').onchange=suggest;$('a').onchange=()=>{localStorage.setItem('base',$('a').value);suggest()};
+$('b').onchange=suggest;$('a').onchange=()=>{lsSet('base',$('a').value);suggest()};
 addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag')});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');upload([...e.dataTransfer.files])});

@@ -62,8 +62,17 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not (app.ROOT / "evil.docx").exists()
             code, res = request(port, "POST", "/api/upload?name=evil.txt", docx("x"), {"X-Upload": "1"})
             assert code == 400, (code, res)
+            # 移除合約時應一併清掉 cache/contracts/ 轉檔快取
+            cached = app.ROOT / "cache" / "contracts" / "evil.docx.docx"
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(b"cached")
             code, res = request(port, "POST", "/api/remove?name=evil.docx", b"", {"X-Upload": "1"})
-            assert code == 200
+            assert code == 200 and not cached.exists(), (code, res, cached.exists())
+            # 非預期內部例外應回 500，不偽裝成 400
+            import contextlib
+            with contextlib.redirect_stderr(io.StringIO()):
+                code, res = request(port, "GET", "/")  # tmp 裡沒有 index.html
+            assert code == 500, (code, res)
             # DNS rebinding 防護：錯誤的 Host 不可讀
             code, res = request(port, "GET", "/api/docs", headers={"Host": "evil.example"})
             assert code == 403, (code, res)

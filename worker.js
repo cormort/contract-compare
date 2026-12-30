@@ -10,17 +10,20 @@ try {
   ({ loadPyodide } = await import(CDN));
 }
 
-const idb = new Promise((ok, no) => {
+const MAX_UPLOAD = 50 * 1024 * 1024;
+let idbP;
+const openIdb = () => idbP || (idbP = new Promise((ok, no) => {
   const r = indexedDB.open('contract-compare', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('contracts');
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
-});
+}).catch(e => { idbP = null; throw e; }));
 const store = async (mode, fn) => {
-  const t = (await idb).transaction('contracts', mode), r = fn(t.objectStore('contracts'));
+  const t = (await openIdb()).transaction('contracts', mode), r = fn(t.objectStore('contracts'));
   return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error || r.error); });
 };
 
-const ready = (async () => {
+let ready;
+const init = () => ready || (ready = (async () => {
   const get = async f => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw Error(`讀不到 ${f}`); return r; };
   const [py, a, b, d, c, e, zip] = await Promise.all([loadPyodide(),
     get('docx_text.py').then(r => r.text()), get('compare.py').then(r => r.text()), get('disputes.txt').then(r => r.text()), get('cases.txt').then(r => r.text()), get('agency.txt').then(r => r.text()), get('templates.zip').then(r => r.arrayBuffer())]);
@@ -83,13 +86,14 @@ def drop(name):
   const keys = await store('readonly', s => s.getAllKeys()), vals = await store('readonly', s => s.getAll());
   keys.forEach((k, i) => fns.put(k, vals[i]));
   return fns;
-})();
+})().catch(e => { ready = null; throw e; }));
 
 onmessage = async ({ data: { id, path, q, file } }) => {
   try {
-    const fns = await ready;
+    const fns = await init();
     let out;
     if (path == '/api/upload') {
+      if (!file || !file.size || file.size > MAX_UPLOAD) throw Error('檔案是空的或超過 50MB');
       const text = fns.add(q.name, new Uint8Array(await file.arrayBuffer()));
       await store('readwrite', s => s.put(text, q.name)); fns.put(q.name, text); out = { name: q.name };
     } else if (path == '/api/remove') {

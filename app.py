@@ -3,6 +3,7 @@
 import json
 import pathlib
 import sys
+import traceback
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,8 +49,11 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         try:
             fn(url.path, q)
-        except Exception as e:  # 單一檔案壞掉不該讓整個服務停擺
+        except ValueError as e:  # 單一檔案壞掉或輸入錯誤不該讓整個服務停擺
             self.reply(400, {"error": str(e) or type(e).__name__})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.reply(500, {"error": "伺服器內部錯誤"})
 
     def do_GET(self):
         self.handle_req(self.get)
@@ -84,6 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             if target is None:
                 raise ValueError("找不到合約，請重新整理頁面")
             target.unlink()
+            (ROOT / "cache" / "contracts" / (target.name + ".docx")).unlink(missing_ok=True)
             return self.reply(200, {"name": target.name})
         if path != "/api/upload":
             return self.reply(403, {"error": "forbidden"})

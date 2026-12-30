@@ -2,6 +2,7 @@
 import io
 import re
 import zipfile
+import zlib
 from xml.etree import ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -126,17 +127,25 @@ class Numbering:
             i = int(lvl)
         except ValueError:
             return ""
-        count = self.count.setdefault(aid, {})
+        overrides = []
+        for o in self.nums[num].iter(W + "lvlOverride"):
+            start_ov = val(o, W + "startOverride")
+            ilvl_ov = o.get(W + "ilvl")
+            if start_ov and ilvl_ov is not None:
+                try:
+                    overrides.append((int(ilvl_ov), int(start_ov)))
+                except ValueError:
+                    pass
+        key = ("num", num) if overrides else ("abs", aid)
+        if key not in self.count:
+            self.count[key] = dict(self.count.get(("abs", aid), {})) if overrides else {}
+        count = self.count[key]
         if num not in self.started:  # 新的編號清單指定從頭起算
             self.started.add(num)
-            for o in self.nums[num].iter(W + "lvlOverride"):
-                start_ov = val(o, W + "startOverride")
-                ilvl_ov = o.get(W + "ilvl")
-                if start_ov and ilvl_ov is not None:
-                    try:
-                        count[int(ilvl_ov)] = int(start_ov) - 1
-                    except ValueError:
-                        pass
+            for ilvl_ov, start_ov in overrides:
+                count[ilvl_ov] = start_ov - 1
+                for k in [k for k in count if k > ilvl_ov]:
+                    del count[k]
 
         def start(k):
             try:
@@ -173,7 +182,11 @@ def docx_text(data):
                     return None
                 if z.getinfo(n).file_size > MAX_XML_BYTES:
                     raise ValueError("檔案內容異常過大，無法讀取")
-                return ET.fromstring(z.read(n))
+                with z.open(n) as f:
+                    raw = f.read(MAX_XML_BYTES + 1)
+                if len(raw) > MAX_XML_BYTES:
+                    raise ValueError("檔案內容異常過大，無法讀取")
+                return ET.fromstring(raw)
 
             doc = xml("word/document.xml")
             body = doc.find(W + "body") if doc is not None else None
@@ -182,7 +195,7 @@ def docx_text(data):
             numbering = Numbering(xml("word/numbering.xml"), xml("word/styles.xml"))
             footnotes_root = xml("word/footnotes.xml")
             endnotes_root = xml("word/endnotes.xml")
-    except (zipfile.BadZipFile, ET.ParseError, AttributeError, RuntimeError):
+    except (zipfile.BadZipFile, ET.ParseError, AttributeError, RuntimeError, zlib.error, EOFError):
         raise ValueError("檔案損壞、有密碼，或不是真正的 .docx") from None
 
     def runs(el, boxes):
@@ -206,8 +219,10 @@ def docx_text(data):
                     code = int(c.get(W + "char") or "0", 16)
                 except ValueError:
                     code = 0
-                if code:
-                    parts.append(chr(code if code >= 0xF000 or code > 0xFF else code + 0xF000))
+                if code > 0:
+                    ch = code if code >= 0xF000 or code > 0xFF else code + 0xF000
+                    if ch <= 0x10FFFF:
+                        parts.append(chr(ch))
             elif t == W + "checkBox":  # 舊式表單核取方塊
                 on = val(c, W + "checked", val(c, W + "default", "0"))
                 parts.append("□" if on in ("0", "false") else "■")
@@ -241,8 +256,6 @@ def docx_text(data):
                 out += block(c)
         return out
 
-    lines = block(body)
-
     def notes(root, tag):
         if root is None:
             return []
@@ -254,6 +267,7 @@ def docx_text(data):
         return out
 
     try:
+        lines = block(body)
         footnotes = notes(footnotes_root, W + "footnote")
         endnotes = notes(endnotes_root, W + "endnote")
     except (ET.ParseError, AttributeError, RuntimeError):
