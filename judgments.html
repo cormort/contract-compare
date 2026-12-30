@@ -53,7 +53,7 @@ function draw(){
   }
   $('out').replaceChildren(...(out.length?out:[el('p',null,'沒有符合的判決，請放寬條件。')]));
 }
-fetch('judgments.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+fetch('judgments.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
   all=j;const n=f=>all.filter(f).length,u=k=>[...new Set(all.map(d=>d[k]))];
   fill('r',[['',`全部結果（${all.length}）`],['win',`廠商勝訴，含一部（${n(win)}）`],['lose',`廠商敗訴（${n(d=>!win(d))}）`]]);
   fill('k',[['','全部類型'],...u('kind').map(x=>[x,`${x}（${n(d=>d.kind==x)}）`])]);

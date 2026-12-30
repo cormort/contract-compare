@@ -12,7 +12,7 @@ const store = async (mode, fn) => {
 };
 
 const ready = (async () => {
-  const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(`讀不到 ${f}`); return r; };
+  const get = async f => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw Error(`讀不到 ${f}`); return r; };
   const [py, a, b, d, c, e, zip] = await Promise.all([loadPyodide(),
     get('docx_text.py').then(r => r.text()), get('compare.py').then(r => r.text()), get('disputes.txt').then(r => r.text()), get('cases.txt').then(r => r.text()), get('agency.txt').then(r => r.text()), get('templates.zip').then(r => r.arrayBuffer())]);
   py.FS.writeFile('docx_text.py', a); py.FS.writeFile('compare.py', b); py.FS.writeFile('disputes.txt', d); py.FS.writeFile('cases.txt', c); py.FS.writeFile('agency.txt', e);
