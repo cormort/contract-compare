@@ -2,9 +2,10 @@
 import collections
 import io
 import json
+import re
 import zipfile
 
-from compare import ROOT, _amounts, best_template, checks, compare, fill_match, inline, judge, judge_fills, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, structure, to_text
+from compare import CASE_ID_RE, ROOT, _amounts, best_template, checks, compare, fill_match, inline, judge, judge_fills, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, structure, to_text
 from docx_text import chinese, docx_text, number
 
 T = ROOT / "templates"
@@ -185,6 +186,10 @@ for bad in ("主計 | 甲 | 乙 | 丙 | -", "主計 | 甲 | 乙 | 丙 | - | 會�
 J = json.loads((ROOT / "judgments.json").read_text("utf-8"))  # 判決整理頁的資料；提醒引用的判決都要在裡面，且確實是廠商輸
 names = {d["id"]: d for d in J}
 assert len(names) == len(J) and {d["result"] for d in J} == {"廠商勝訴", "一部勝訴", "廠商敗訴", "大部分敗訴"}
+REQ_KEYS = {"id", "name", "result", "kind", "topic", "facts", "why", "tip", "date"}
+for d in J:
+    assert set(d) == REQ_KEYS and all(isinstance(d[k], str) and d[k].strip() for k in REQ_KEYS), d
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", d["date"]) and CASE_ID_RE.fullmatch(d["id"]), d
 for c in same["cases"]:
     for name, i in c["refs"]:
         assert names[i]["name"] == name and "敗訴" in names[i]["result"], (name, i)

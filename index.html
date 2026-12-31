@@ -453,7 +453,7 @@ ins{background:var(--insword);text-decoration:none;border-radius:3px;padding:0 2
 .j{margin:4px 0}
 .j:first-child{margin-top:0}
 .j:last-child{margin-bottom:0}
-.refs{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:4px}
+.refs{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:4px;vertical-align:baseline}
 .refs a{
   display:inline-flex;
   align-items:center;
@@ -465,6 +465,21 @@ ins{background:var(--insword);text-decoration:none;border-radius:3px;padding:0 2
   white-space:nowrap;
 }
 .refs a:hover{text-decoration:none;filter:brightness(.95)}
+.ref-item{
+  display:inline-flex;
+  align-items:center;
+  border-radius:999px;
+  background:var(--accent-soft);
+  overflow:hidden;
+}
+.refs .ref-item a{border-radius:0;background:transparent}
+.refs .ref-item a.ref-src{
+  border-left:1px solid color-mix(in srgb,var(--accent) 24%,transparent);
+  padding:1px 7px;
+  font-size:11.5px;
+  color:var(--fg-2);
+}
+.refs .ref-item a:hover{background:color-mix(in srgb,var(--accent) 14%,transparent);filter:none}
 .lesson{
   padding:10px 16px;
   background:var(--warnbg);
@@ -868,7 +883,14 @@ function diffRow(r){
 }
 function refs(c){
   const s=el('span','refs');
-  s.append(...c.refs.map(([name,id])=>{const a=el('a',null,name);a.href='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(id);a.target='_blank';a.rel='noopener noreferrer';return a}));return s;
+  s.append(...c.refs.map(([name,id])=>{
+    const wrap=el('span','ref-item');
+    const sum=el('a',null,name);
+    sum.href='judgments.html#'+encodeURIComponent(id);sum.target='_blank';sum.rel='noopener noreferrer';sum.title='查看判決摘要與實務提醒';
+    const src=el('a','ref-src','原文↗');
+    src.href='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(id);src.target='_blank';src.rel='noopener noreferrer';src.title='前往司法院看判決原文';
+    wrap.append(sum,src);return wrap;
+  }));return s;
 }
 // 依敗訴原因列出合約現有的條文，與範本相同的也列
 function drawCase(){
