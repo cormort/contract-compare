@@ -773,12 +773,15 @@ async function suggest(){
     await run(s.score<.05?`沒有相近的範本，先以 ${n} 為原始版。`:`原始版：${n}${info}。`)
   }catch(e){if(my==seq)hint(e.message)}
 }
+// PDF 有讀不到文字的頁時，提醒寫在合約文字裡（pdf_text），這裡挑出來放到最上面
+const pdfWarn=()=>{const at=k=>rows.map(r=>r[k]).filter(t=>t.startsWith('【PDF讀取提醒】')).map(t=>t.replace('【PDF讀取提醒】','').split('讀不到')[0].trim()).join('、');
+  return [['b','合約'],['a','原始版']].map(([k,n])=>at(k)&&` 注意：${n} PDF 的${at(k)}讀不到文字（可能是掃描頁或空白頁），沒有列入比對；這些頁的條文會顯示成${k=='b'?'刪除':'新增'}，請對照原檔。`).join('')};
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
     rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];agency=r.agency||[];structure=r.structure||{};low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
-    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
+    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):'')+pdfWarn());bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
 function tabBadge(v){

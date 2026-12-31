@@ -23,6 +23,7 @@ const LABEL_START_RE = new RegExp(
 // 台灣公文／政府契約常見獨立頁碼行
 const PAGE_NUM_RE = /^(?:第\s*\d+\s*頁(?:\s*[,，/／]\s*共\s*\d+\s*頁)?|共\s*\d+\s*頁\s*[,，/／]?\s*第\s*\d+\s*頁|[-–—－]\s*\d+\s*[-–—－]|\d+\s*[/／]\s*\d+|page\s+\d+(?:\s+of\s+\d+)?|p\.?\s*\d+)$/i;
 const PURE_NUM_RE = /^\d{1,4}$/;
+const MAX_EDGE_LINES = 5;
 const END_PUNCT_RE = /[。：:;；！？!?]$/;
 
 /** CJK 友善串接：中文字相鄰不插空白，英文／數字詞間補一個空白。 */
@@ -45,6 +46,7 @@ export function isPageNumberLine(text, yRatio = 0.5) {
 }
 
 function headerFooterKey(text) {
+  if (LABEL_START_RE.test(text)) return ''; // 條號、項次開頭的是條文，不算頁首頁尾
   return String(text ?? '').normalize('NFKC').replace(/[\s\d零一二三四五六七八九十百]+/g, '').trim();
 }
 
@@ -68,7 +70,10 @@ export function itemsToPageLines(rawItems, pageWidth, pageHeight) {
   for (const it of items) {
     const prev = lines.at(-1);
     if (prev && Math.abs(prev.y - it.y) <= Math.min(prev.h, it.h) / 2) {
-      prev.text = joinText(prev.text, it.str.trim());
+      // 有些 PDF 把「18」存成兩個字，緊鄰時不可補空白，否則會認不出頁碼
+      const gap = it.x - prev.right > prev.h * 0.15 || prev.spaced || /^\s/.test(it.str);
+      prev.text = gap ? joinText(prev.text, it.str.trim()) : prev.text + it.str.trim();
+      prev.spaced = /\s$/.test(it.str);
       prev.right = Math.max(prev.right, it.x + it.w);
       prev.left = Math.min(prev.left, it.x);
     } else {
@@ -78,6 +83,7 @@ export function itemsToPageLines(rawItems, pageWidth, pageHeight) {
         h: it.h || 12,
         left: it.x,
         right: it.x + it.w,
+        spaced: /\s$/.test(it.str),
         yRatio: pageHeight > 0 ? it.y / pageHeight : 0.5,
       });
     }
@@ -87,57 +93,58 @@ export function itemsToPageLines(rawItems, pageWidth, pageHeight) {
 
 /**
  * 從多頁視覺行組出契約純文字：
- * 1. 偵測並移除 ≥3 頁重複出現的頂部頁首／底部頁尾與獨立頁碼行；
+ * 1. 偵測並移除 ≥3 頁重複出現的頂部頁首／底部頁尾（可多行）與獨立頁碼行；
  * 2. 依右緣寬度與行距合併頁內與跨頁自動換行（不跨越條號／項次開頭）；
- * 3. 回報有文字頁數與空白（疑似掃描）頁數。
+ * 3. 回報有文字頁數與讀不到文字（疑似掃描）的頁數，並在原位置留下提醒。
  */
 export function pagesLinesToText(pagesLines) {
   const totalPages = pagesLines.length;
   const textPages = pagesLines.filter(ls => ls.length > 0).length;
-  const emptyPages = totalPages - textPages;
   if (!textPages) {
     throw new Error('讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）');
   }
 
-  // 跨頁重複頁首／頁尾偵測（多頁契約每頁頂部常有範本名稱、底部常有頁碼或機關名稱）
-  const topCounts = new Map();
-  const botCounts = new Map();
-  if (textPages >= 3) {
-    for (const ls of pagesLines) {
-      if (!ls.length) continue;
-      if (ls[0].yRatio <= 0.14) {
-        const k = headerFooterKey(ls[0].text);
-        if (k) topCounts.set(k, (topCounts.get(k) || 0) + 1);
-      }
-      const last = ls.at(-1);
-      if (last.yRatio >= 0.86) {
-        const k = headerFooterKey(last.text);
-        if (k) botCounts.set(k, (botCounts.get(k) || 0) + 1);
-      }
-    }
-  }
+  // 跨頁重複頁首／頁尾偵測：可能有好幾行，由外往內一次移一行，每頁上下緣最多各移一個頁碼
   const repMin = Math.max(3, Math.ceil(textPages * 0.5));
-  const repTop = new Set([...topCounts.entries()].filter(([, c]) => c >= repMin).map(([k]) => k));
-  const repBot = new Set([...botCounts.entries()].filter(([, c]) => c >= repMin).map(([k]) => k));
-
-  const cleanedPages = pagesLines.map(ls => {
-    if (!ls.length) return [];
-    let out = ls.slice();
-    if (out.length && out[0].yRatio <= 0.14 && repTop.has(headerFooterKey(out[0].text))) {
-      out.shift();
+  const work = pagesLines.map(ls => ls.slice());
+  const numbered = new Set();
+  for (let pass = 0; pass < MAX_EDGE_LINES; pass++) {
+    let changed = false;
+    for (const edge of [0, -1]) {
+      const inEdge = l => l && (edge ? l.yRatio >= 0.8 : l.yRatio <= 0.2);
+      const drop = ls => { edge ? ls.pop() : ls.shift(); changed = true; };
+      const counts = new Map();
+      work.forEach((ls, n) => {
+        const l = ls.at(edge);
+        if (inEdge(l) && !numbered.has(`${n},${edge}`) && isPageNumberLine(l.text, l.yRatio)) {
+          drop(ls);
+          numbered.add(`${n},${edge}`);
+        }
+        const k = inEdge(ls.at(edge)) && headerFooterKey(ls.at(edge).text);
+        if (k) counts.set(k, (counts.get(k) || 0) + 1);
+      });
+      for (const ls of work) {
+        if (inEdge(ls.at(edge)) && counts.get(headerFooterKey(ls.at(edge).text)) >= repMin) drop(ls);
+      }
     }
-    if (out.length && out.at(-1).yRatio >= 0.86 && repBot.has(headerFooterKey(out.at(-1).text))) {
-      out.pop();
-    }
-    return out.filter(l => !isPageNumberLine(l.text, l.yRatio));
-  });
+    if (!changed) break;
+  }
+  const cleanedPages = work.map(ls => ls.filter(l => !isPageNumberLine(l.text, l.yRatio)));
+  const emptyPages = cleanedPages.filter(ls => !ls.length).length;
+  if (emptyPages === totalPages) {
+    throw new Error('讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）');
+  }
 
   const paras = [];
   let prevPageEndedOpen = false;
 
-  for (const lines of cleanedPages) {
+  for (const [n, lines] of cleanedPages.entries()) {
     if (!lines.length) {
       prevPageEndedOpen = false;
+      if (!n || cleanedPages[n - 1].length) { // 連續讀不到的頁合成一則提醒
+        const next = cleanedPages.findIndex((ls, k) => k > n && ls.length), end = next < 0 ? totalPages : next;
+        paras.push(`【PDF讀取提醒】第${end > n + 1 ? `${n + 1}–${end}` : end}頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。`);
+      }
       continue;
     }
     let maxRight = 0;
@@ -169,9 +176,6 @@ export function pagesLinesToText(pagesLines) {
   }
 
   const text = paras.join('\n').trim();
-  if (!text) {
-    throw new Error('讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）');
-  }
   return { text, totalPages, textPages, emptyPages };
 }
 

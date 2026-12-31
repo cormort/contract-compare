@@ -30,6 +30,7 @@ PAGE_NUM_RE = re.compile(
 )
 PURE_NUM_RE = re.compile(r"^\d{1,4}$")
 END_PUNCT_RE = re.compile(r"[。：:;；！？!?]$")
+MAX_EDGE_LINES = 5
 HEADER_STRIP_RE = re.compile(r"[\s\d零一二三四五六七八九十百]+")
 
 
@@ -50,6 +51,9 @@ def join_text(a, b):
 
 
 def _header_key(line):
+    """去掉數字後的頁首頁尾比對字串；條號、項次開頭的是條文，不算頁首頁尾。"""
+    if LABEL_START_RE.match(line):
+        return ""
     return HEADER_STRIP_RE.sub("", unicodedata.normalize("NFKC", line)).strip()
 
 
@@ -59,51 +63,49 @@ def _display_width(s):
 
 def clean_pdf_pages(pages):
     """清理多頁 PDF 抽出的文字：
-    1. 移除 ≥3 頁重複出現的頂部頁首／底部頁尾與獨立頁碼行；
+    1. 移除 ≥3 頁重複出現的頂部頁首／底部頁尾（可多行）與獨立頁碼行；
     2. 依行寬與條號開頭合併頁內與跨頁自動換行；
-    3. 全無文字層時回報掃描圖檔錯誤。"""
+    3. 全無文字層時回報掃描圖檔錯誤；只有部分頁讀不到時，在原位置留下提醒。"""
     raw_pages = [[ln.strip() for ln in p.splitlines() if ln.strip()] for p in pages]
     text_pages = sum(1 for ls in raw_pages if ls)
     if not text_pages:
         raise ValueError("讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）")
 
-    top_cnt, bot_cnt = collections.Counter(), collections.Counter()
-    if text_pages >= 3:
-        for ls in raw_pages:
-            if not ls:
-                continue
-            kt = _header_key(ls[0])
-            if kt:
-                top_cnt[kt] += 1
-            kb = _header_key(ls[-1])
-            if kb:
-                bot_cnt[kb] += 1
+    # 頁首頁尾可能有好幾行：由外往內一次移一行，每頁上下緣最多各移一個頁碼
     rep_min = max(3, math.ceil(text_pages * 0.5))
-    rep_top = {k for k, c in top_cnt.items() if c >= rep_min}
-    rep_bot = {k for k, c in bot_cnt.items() if c >= rep_min}
-
-    cleaned_pages = []
-    for ls in raw_pages:
-        out = list(ls)
-        if out and _header_key(out[0]) in rep_top:
-            out.pop(0)
-        if out and _header_key(out[-1]) in rep_bot:
-            out.pop()
-        # 移除獨立頁碼（含頂端／底端純數字頁碼）
-        filtered = []
-        for idx, line in enumerate(out):
-            if PAGE_NUM_RE.match(line):
-                continue
-            if (idx == 0 or idx == len(out) - 1) and PURE_NUM_RE.match(line):
-                continue
-            filtered.append(line)
-        cleaned_pages.append(filtered)
+    cleaned_pages = [list(ls) for ls in raw_pages]
+    numbered = set()
+    for _ in range(MAX_EDGE_LINES):
+        changed = False
+        for edge in (0, -1):
+            cnt = collections.Counter()
+            for n, ls in enumerate(cleaned_pages):
+                if ls and (n, edge) not in numbered and (PAGE_NUM_RE.match(ls[edge]) or PURE_NUM_RE.match(ls[edge])):
+                    ls.pop(edge)
+                    numbered.add((n, edge))
+                    changed = True
+                if ls:
+                    cnt[_header_key(ls[edge])] += 1
+            rep = {k for k, c in cnt.items() if k and c >= rep_min}
+            for ls in cleaned_pages:
+                if ls and _header_key(ls[edge]) in rep:
+                    ls.pop(edge)
+                    changed = True
+        if not changed:
+            break
+    cleaned_pages = [[ln for ln in ls if not PAGE_NUM_RE.match(ln)] for ls in cleaned_pages]
+    if not any(cleaned_pages):
+        raise ValueError("讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）")
 
     paras = []
     prev_page_open = False
-    for lines in cleaned_pages:
+    for n, lines in enumerate(cleaned_pages):
         if not lines:
             prev_page_open = False
+            if n == 0 or cleaned_pages[n - 1]:  # 連續讀不到的頁合成一則提醒
+                end = next((k for k in range(n, len(cleaned_pages)) if cleaned_pages[k]), len(cleaned_pages))
+                span = f"{n + 1}–{end}" if end > n + 1 else str(end)
+                paras.append(f"【PDF讀取提醒】第{span}頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。")
             continue
         max_w = max(_display_width(ln) for ln in lines)
         wrap_w = max(24, int(max_w * 0.78))
@@ -125,15 +127,13 @@ def clean_pdf_pages(pages):
             prev = line
         prev_page_open = bool(prev and _display_width(prev) >= wrap_w and not END_PUNCT_RE.search(prev))
 
-    text = "\n".join(paras).strip()
-    if not text:
-        raise ValueError("讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）")
-    return text
+    return "\n".join(paras).strip()
 
 
 def _extract_pages_pdftotext(path, exe):
     try:
-        res = subprocess.run([exe, "-enc", "UTF-8", str(path), "-"],
+        # -layout：照版面順序輸出，否則有空格欄位的段落會被拆散重排
+        res = subprocess.run([exe, "-layout", "-enc", "UTF-8", str(path), "-"],
                              capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         raise ValueError(f"讀取 {path.name} 逾時") from None

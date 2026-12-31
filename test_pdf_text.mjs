@@ -86,3 +86,24 @@ test('pagesLinesToText rejects fully scanned PDFs and tolerates partial scanned 
   assert.equal(partial.emptyPages, 1);
   assert.match(partial.text, /廠商應於30日內交付/);
 });
+
+test('itemsToPageLines only inserts a space where there is a real gap', () => {
+  const it = (str, x, w) => ({ str, x, y: 500, w, h: 12 });
+  const line = items => itemsToPageLines(items, 700, 1000)[0].text;
+  assert.equal(line([it('1', 300, 6), it('8', 306, 6)]), '18');
+  assert.equal(line([it('ISO', 50, 20), it('27001', 74, 30)]), 'ISO 27001');
+  assert.equal(line([it('ISO ', 50, 24), it('27001', 74, 30)]), 'ISO 27001');
+});
+
+test('pagesLinesToText strips multi-line running headers and reports unreadable pages in place', () => {
+  const mk = (text, y) => ({ text, y, h: 12, left: 50, right: 300, yRatio: y / 1000 });
+  const page = (n, body) => [mk('勞務採購契約範本', 60), mk('案號：A114-001', 80), ...body.map((t, i) => mk(t, 300 + i * 30)), mk('機關名稱', 930), mk(String(n), 950)];
+  const res = pagesLinesToText([page(1, ['第一條 付款', '廠商應交付。']), page(2, []), [], page(4, ['第二條 保密']), page(5, ['第三條 爭議'])]);
+  assert.deepEqual(res.text.split('\n'), ['第一條 付款', '廠商應交付。',
+    '【PDF讀取提醒】第2–3頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。', '第二條 保密', '第三條 爭議']);
+  assert.equal(res.emptyPages, 2);
+  // 每頁都以條號開頭時，去掉數字後相同，也不可當成頁首刪掉
+  const heads = pagesLinesToText(['一', '二', '三'].map((c, i) => [mk(`第${c}條 其他`, 60), mk(`內容${'甲乙丙'[i]}。`, 300)]));
+  assert.equal(heads.text.split('\n').length, 6);
+  assert.throws(() => pagesLinesToText([1, 2, 3].map(n => page(n, []))), /掃描圖片/);
+});

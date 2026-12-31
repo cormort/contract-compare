@@ -605,6 +605,24 @@ docx_src = (
     "(一)以臺灣臺北地方法院為管轄法院。\n"
 )
 assert all(r["status"] == "相同" for r in compare(parse(docx_src), parse(cleaned_pdf))), compare(parse(docx_src), parse(cleaned_pdf))
+# 多行頁首／頁尾逐行移除；讀不到文字的頁（含只剩頁首頁碼的掃描頁）要在原位置留下提醒
+pdf_multi = clean_pdf_pages([
+    f"勞務採購契約範本\n案號：A114-001\n第{c}條 條名{c}\n(一)第{c}條的內容應依規定辦理。\n機關名稱\n{n}" if c else f"勞務採購契約範本\n案號：A114-001\n機關名稱\n{n}"
+    for n, c in enumerate(["一", "二", "", "", "三", "四", ""], 1)])
+assert pdf_multi.split("\n") == [
+    "第一條 條名一", "(一)第一條的內容應依規定辦理。", "第二條 條名二", "(一)第二條的內容應依規定辦理。",
+    "【PDF讀取提醒】第3–4頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。",
+    "第三條 條名三", "(一)第三條的內容應依規定辦理。", "第四條 條名四", "(一)第四條的內容應依規定辦理。",
+    "【PDF讀取提醒】第7頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。"], pdf_multi
+assert any(p["text"].startswith("【PDF讀取提醒】") for p in parse(pdf_multi))
+# pdftotext 要用 -layout，否則空格欄位的段落會被拆散重排
+import pdf_text as _pt
+_old_run, _seen = _pt.subprocess.run, []
+try:
+    _pt.subprocess.run = lambda cmd, **k: (_seen.append(cmd), _pt.subprocess.CompletedProcess(cmd, 0, b"x\x0c", b""))[1]
+    assert _pt._extract_pages_pdftotext(_Path("a.pdf"), "pdftotext") == ["x"] and "-layout" in _seen[0]
+finally:
+    _pt.subprocess.run = _old_run
 try:
     clean_pdf_pages(["", "   \n"])
     raise SystemExit("全空白掃描 PDF 沒有被擋下")
