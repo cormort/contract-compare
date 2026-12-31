@@ -825,8 +825,8 @@ function bar(){
   }
   actions.append(seg);
   if(mode!='sec'){const csv=el('button','btn-sm','匯出 CSV');csv.onclick=exportCsv;actions.append(csv)}
-  const aiCopy=el('button','btn-sm','複製 AI 摘要');aiCopy.title='複製結構化 Markdown 差異與風險摘要，可直接貼給 AI 協助審約與擬釋疑';aiCopy.onclick=()=>copyAiBrief(aiCopy);actions.append(aiCopy);
-  const aiDl=el('button','btn-sm','下載 .md');aiDl.title='下載 AI 審約摘要包（Markdown 檔）';aiDl.onclick=downloadAiBrief;actions.append(aiDl);
+  const briefCopy=el('button','btn-sm','複製摘要');briefCopy.title='複製結構化 Markdown 差異與風險摘要，方便轉寄審約、討論或整理釋疑';briefCopy.onclick=()=>copyBrief(briefCopy);actions.append(briefCopy);
+  const briefDl=el('button','btn-sm','下載 .md');briefDl.title='下載契約審閱摘要（Markdown 檔）';briefDl.onclick=downloadBrief;actions.append(briefDl);
   const pr=el('button','btn-sm','列印');pr.onclick=()=>print();actions.append(pr);
   top.append(tabs,actions);
   inner.append(top);
@@ -1056,19 +1056,19 @@ function exportCsv(){
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
   a.download=($('b').selectedOptions[0]?.textContent||'contract')+({risk:'_風險條款.csv',case:'_判決提醒.csv',check:'_履約檢核表.csv',agency:'_機關重點.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-function buildAiBrief(ctx){
+function buildBrief(ctx){
   const C=ctx||{contractName:$('b').selectedOptions[0]?.textContent||$('b').value,baseName:(base||'').replace(/^[^/]+\//,'').replace(/\.\w+$/,''),low,rows,secs,risk,cases,agency,structure};
   const R=C.rows||[],S=C.secs||[],K=C.risk||[],CS=C.cases||[],AG=C.agency||[],ST=C.structure||{};
   const realR=R.filter(r=>!isPdfNote(r.a)&&!isPdfNote(r.b));
   const cnt=k=>realR.filter(r=>r.status==k).length, badCnt=realR.filter(r=>(r.judge||[]).some(j=>j[0]=='不利')).length, warnCnt=realR.filter(r=>r.cases&&r.cases.length).length;
   const out=[
-    '# 政府採購契約 AI 審約摘要包',
+    '# 政府採購契約審閱摘要',
     '',
-    '請站在**承接本案的廠商**角度，依下方與工程會範本的比對結果審閱這份契約，並產出：',
-    '1. **高風險條款清單**（依風險排序，區分「必須提出釋疑／爭取修約」與「可接受但需納入報價成本」）',
-    '2. **招標釋疑或修約建議文字**（具體說明理由並提供可直接給機關的替代條文）',
+    '以下依本契約與工程會範本的比對結果整理差異與風險重點，供承接廠商審約時檢視：',
+    '1. **高風險條款清單**（區分「必須提出釋疑／爭取修約」與「可接受但需納入報價成本」）',
+    '2. **招標釋疑或修約建議**（整理具體理由與替代條文）',
     '3. **跨條文矛盾或客製條文潛藏責任**（特別檢視義務、驗收、付款、違約金、智財、終止與個資）',
-    '4. **投標前與履約中關鍵義務及期限表**（條次、觸發條件／期限、應附文件、逾期罰則）',
+    '4. **投標前與履約中關鍵義務及期限**（條次、觸發條件／期限、應附文件、逾期罰則）',
     '',
     '## 一、基本資訊與統計',
     `- 合約：${C.contractName||'未命名合約'}`,
@@ -1105,14 +1105,14 @@ function buildAiBrief(ctx){
   const picked=R.map((r,idx)=>({r,idx})).filter(({r})=>!isPdfNote(r.a)&&!isPdfNote(r.b)&&(
     r.status=='修改'||r.status=='新增'||r.status=='移動'||(r.status=='刪除'&&!C.low)||(r.status=='填空'&&fillNotable(r))
   ));
-  const MAX_AI_ROWS=120;
+  const MAX_BRIEF_ROWS=120;
   let shown=picked, omitted=0;
-  if(picked.length>MAX_AI_ROWS){
+  if(picked.length>MAX_BRIEF_ROWS){
     const prio=({r,idx})=>{
       const j=r.judge||[];
       return (j.some(x=>x[0]=='不利')?100:0)+(j.some(x=>x[0]=='注意')?40:0)+(riskIdx.has(idx)?30:0)+(r.cases&&r.cases.length?25:0)+(r.status=='修改'?20:r.status=='刪除'||r.status=='新增'?10:5);
     };
-    const keep=new Set([...picked].sort((a,b)=>prio(b)-prio(a)||a.idx-b.idx).slice(0,MAX_AI_ROWS).map(x=>x.idx));
+    const keep=new Set([...picked].sort((a,b)=>prio(b)-prio(a)||a.idx-b.idx).slice(0,MAX_BRIEF_ROWS).map(x=>x.idx));
     shown=picked.filter(x=>keep.has(x.idx));
     omitted=picked.length-shown.length;
   }
@@ -1145,21 +1145,21 @@ function buildAiBrief(ctx){
   }
   return out.join('\n')+'\n';
 }
-function downloadAiBrief(){
-  const md=buildAiBrief();
+function downloadBrief(){
+  const md=buildBrief();
   const a=el('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));
-  a.download=($('b').selectedOptions[0]?.textContent||'contract')+'_AI審約摘要.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  hint(`已下載 AI 審約摘要（約 ${md.length.toLocaleString()} 字），可直接附加或貼到 AI 工具協助審約。`+pdfWarn());
+  a.download=($('b').selectedOptions[0]?.textContent||'contract')+'_審約摘要.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  hint(`已下載契約審閱摘要（約 ${md.length.toLocaleString()} 字）。`+pdfWarn());
 }
-async function copyAiBrief(btn){
-  const md=buildAiBrief();
+async function copyBrief(btn){
+  const md=buildBrief();
   let ok=false;
   try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(md);ok=true}}catch{}
   if(!ok){
     try{const t=el('textarea');t.value=md;t.style.cssText='position:fixed;opacity:0';document.body.append(t);t.select();ok=document.execCommand('copy');t.remove()}catch{}
   }
-  if(!ok)return downloadAiBrief();
-  hint(`已複製 AI 審約摘要（約 ${md.length.toLocaleString()} 字），可直接貼到 AI 工具請它協助審約與擬釋疑。`+pdfWarn());
+  if(!ok)return downloadBrief();
+  hint(`已複製契約審閱摘要（約 ${md.length.toLocaleString()} 字）。`+pdfWarn());
   if(btn){const prev=btn.textContent;btn.textContent='已複製 ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent=prev},1800)}
 }
 async function upload(files){
