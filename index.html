@@ -897,7 +897,7 @@ body.drag::after{
       <input type="file" id="file" accept=".docx,.doc,.odt,.pdf" multiple hidden>
     </div>
     <p id="hint" role="status"></p>
-    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由 jsDelivr 提供的 Pyodide 執行（加入 PDF 時另行載入 pdf.js）；如要完全離線或自託管，見 README 的 vendor/ 說明。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
+    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由站內 vendor/ 提供的 Pyodide 執行（加入 PDF 時另行載入 pdf.js），預設不執行第三方 CDN 的程式碼。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
   </div>
 </header>
 <div id="bar" hidden></div>
@@ -935,7 +935,7 @@ const REDLINE_PRESETS={
     {name:'複驗次數少於 2 次',type:'number',keyword:'複驗',unit:'次',op:'<',val:2,action:'必提釋疑',on:true},
   ],
 };
-let base='', rows=[], secs=[], risk=[], cases=[], agency=[], structure={}, unfilled=[], keyTerms=[], extRefs=[], low=false, mode='para', uni=false;
+let base='', baseWeak=false, rows=[], secs=[], risk=[], cases=[], agency=[], structure={}, unfilled=[], keyTerms=[], extRefs=[], low=false, mode='para', uni=false;
 let show=new Set(['修改','新增','刪除','移動','可能不利','判決提醒','公司紅線']), seq=0;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const hint=(t)=>$('hint').textContent=t;
@@ -1132,7 +1132,7 @@ function startWorker(){
   const w=new Worker('worker.js?t='+Date.now(),{type:'module'});
   const fail=msg=>{if(worker===w)worker=null;for(const c of Object.values(calls))c[1](Error(msg));calls={}};
   w.onmessage=({data:{id,out,error}})=>{const c=calls[id];if(!c)return;delete calls[id];error?c[1](Error(error)):c[0](out)};
-  w.onerror=()=>fail('比對程式載入失敗，請確認網路可連到 cdn.jsdelivr.net 後重試。');
+  w.onerror=()=>fail('比對程式載入失敗，請確認 vendor/pyodide 檔案完整，或網路可連到 cdn.jsdelivr.net 後重試。');
   w.onmessageerror=()=>fail('比對結果傳遞失敗，請重試。');
   return worker=w;
 }
@@ -1160,6 +1160,13 @@ function emptyState(){
   z.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('file').click()}};
   return z;
 }
+function weakState(name){
+  const z=el('div','file');
+  z.append(el('h2',null,'找不到相近的範本'),
+    el('p',null,`這份合約和最接近的「${name}」相似度太低，自動比對的結果可能沒有參考價值，已停止產生差異列。`),
+    el('p',null,'請確認契約類型是否是支援的範本（勞務、工程、統包、財物、節能績效、技術服務、資訊服務、資訊雲端），或在上方「原始版」手動選擇要對照的版本後再試。'));
+  return z;
+}
 let docs;
 async function refresh(pick){
   docs=await api('/api/docs');
@@ -1173,12 +1180,14 @@ async function refresh(pick){
 }
 async function suggest(){
   const my=++seq,b=$('b').value;$('del').hidden=!b.startsWith('contracts/');
-  if($('a').value!='auto'){base=$('a').value;return run('原始版已固定，換合約也不會變。')}
+  if($('a').value!='auto'){base=$('a').value;baseWeak=false;return run('原始版已固定，換合約也不會變。')}
   hint('正在找最接近的範本版本…'+(WEB?'':'（第一次會先轉換所有範本，約需一分鐘）'));
   try{const s=await api('/api/suggest?doc='+encodeURIComponent(b));if(my!=seq)return;
     base='templates/'+s.name;const n=s.name.replace(/\.\w+$/,''),pct=x=>Math.floor(x*100);
     const info=s.exact==null?`（相似度 ${pct(s.score)}%）`:`（${pct(s.exact)}% 的段落完全相同；相似度 ${pct(s.cos)}%）`;
-    await run(s.score<.05?`沒有相近的範本，先以 ${n} 為原始版。`:`原始版：${n}${info}。`)
+    // 與範本相似度太低時不要硬比；讓使用者改選原始版或確認採購類型
+    baseWeak=s.exact<.08||s.cos<.45;
+    await run(baseWeak?`找不到相近的範本（最接近的是 ${n}，但相似度太低）。`:`原始版：${n}${info}。`)
   }catch(e){if(my==seq)hint(e.message)}
 }
 // PDF 有讀不到文字的頁時，提醒寫在合約文字裡（pdf_text），這裡挑出來放到最上面
@@ -1187,13 +1196,16 @@ const pdfWarn=(R=rows)=>{const at=k=>R.map(r=>r[k]).filter(isPdfNote).map(t=>t.r
   return [['b','合約'],['a','原始版']].map(([k,n])=>at(k)&&` 注意：${n} PDF 的${at(k)}讀不到文字（可能是掃描頁或空白頁），沒有列入比對；這些頁的條文會顯示成${k=='b'?'刪除':'新增'}，請對照原檔。`).join('')};
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
+  if(baseWeak){rows=[];secs=[];risk=[];cases=[];agency=[];structure={};unfilled=[];keyTerms=[];extRefs=[];
+    $('bar').hidden=true;hint(msg);$('out').replaceChildren(weakState(a.replace(/^.*\//,'').replace(/\.\w+$/,'')));return}
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
     rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];agency=r.agency||[];structure=r.structure||{};
     unfilled=r.unfilled||[];keyTerms=r.key_terms||[];extRefs=r.external_refs||[];
     keyRows(rows);evalRedlines();
     low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
-    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):'')+pdfWarn());bar();draw()}
+    const hid=r.hidden_template?`（已隱藏 ${r.hidden_template} 段範本使用說明／附表）`:'';
+    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):'')+hid+pdfWarn());bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
 function tabBadge(v){

@@ -1,4 +1,4 @@
-"""契約條款解析與比對（只用標準庫；檔案轉文字靠本機 LibreOffice）。"""
+"""契約條款解析與比對（只用標準庫；.doc 轉文字靠本機 LibreOffice，.odt 沒有 LibreOffice 時用內建的 odt_text）。"""
 import collections
 import difflib
 import math
@@ -13,6 +13,7 @@ import unicodedata
 from functools import lru_cache
 
 from docx_text import docx_text
+from odt_text import odt_text
 from pdf_text import pdf_text
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -93,6 +94,12 @@ def to_text(path):
         return docx_text(path.read_bytes())
     if ext == ".pdf":
         return pdf_text(path)
+    if ext == ".odt":
+        exe = shutil.which("soffice") or shutil.which("libreoffice")
+        if not exe and pathlib.Path("/Applications/LibreOffice.app/Contents/MacOS/soffice").exists():
+            exe = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+        if not exe:  # 沒裝 LibreOffice 時直接解析 ODT（清單自動編號可能不完整）
+            return odt_text(path.read_bytes())
     out = CACHE / path.parent.name / (path.name + ".docx")
     mtime = path.stat().st_mtime_ns
     if not out.exists() or out.stat().st_mtime_ns < mtime:
@@ -1651,7 +1658,21 @@ def best_template(con, templates):
         key = (exact + cos * 0.5, cos, n)
         if key > best_key:
             best_key, name, best_cos, best_exact = key, n, cos, exact
-    if best_exact < 0.05 and best_cos < 0.35:
+    # 合約首頁常寫明所用範本版次（例如「(112.11.24修正)」）；相鄰版本內容差異很小，
+    # 相似度可能挑到前一版，這時以文件自己寫的版次為準。
+    labelled = False
+    for p in con[:12]:
+        # PDF 抽出時版次可能和下一行黏在一起，所以只要求出現在段落開頭，不要求整段只有版次
+        m = re.match(r"[（(]\s*(\d{2,3})\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2})\s*(?:修正|增修|版本?)\s*[）)]", p["text"].strip())
+        if m:
+            ver = "%s%02d%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
+            picked = [n for n in templates if n.rsplit("_", 1)[-1].split(".")[0] == ver]
+            if len(picked) == 1:
+                name = picked[0]
+                best_cos, best_exact = _cos(vecs[name], vcon), similarity(templates[name], con)
+                labelled = True
+            break
+    if not labelled and best_exact < 0.05 and best_cos < 0.35:
         name = max((n for n in templates if n.startswith("勞務採購_")), default=name)
         best_cos, best_exact = _cos(vecs[name], vcon), similarity(templates[name], con)
         return name, best_exact, best_exact, best_cos
@@ -1824,12 +1845,33 @@ def external_refs(b, rows):
     return out
 
 
+def _template_preamble(A):
+    """範本前面的「契約範本使用說明及注意事項」索引；合約通常不會納入。"""
+    start = next((i for i, p in enumerate(A) if p["text"].strip() == "契約範本使用說明及注意事項"), None)
+    if start is None:
+        return set()
+    end = next((i for i in range(start + 1, len(A)) if A[i]["text"].lstrip().startswith("立契約人")), start + 1)
+    return set(range(start, end))
+
+
 def report(a, b, cases=None, agency=None, disputes=None):
     cases_list = _get_cases() if cases is None else cases
     agency_list = _get_agency() if agency is None else agency
     rows, sec_pair = _compare_detail(a, b)
     matched = sum(1.0 if r["status"] in ("相同", "填空", "移動") else 0.5 if r["status"] == "修改" else 0.0 for r in rows)
     score = matched / (max(len(a), len(b)) or 1)
+    # 範本自帶的使用說明與附表，合約沒有納入時不列為差異，免得淹沒真正的條文變動
+    preamble = _template_preamble(a)
+    hidden = 0
+    shown = []
+    for r in rows:
+        only_pre = bool(r.get("ai")) and all(i in preamble for i in r["ai"])
+        only_attach = (r["sec"] or "").lstrip().startswith(("附表", "附錄"))
+        if r["status"] == "刪除" and (only_pre or only_attach):
+            hidden += 1
+        else:
+            shown.append(r)
+    rows = shown
     for r in rows:
         pa, pb = _joined(a, r["ai"]), _joined(b, r["bj"])
         if pb:  # 判決提醒看合約現有的條文，與範本相同也要標
@@ -1843,7 +1885,7 @@ def report(a, b, cases=None, agency=None, disputes=None):
                 seen = {tuple(x) for x in jd}
                 jd += [x for x in judge_fills(pa["m"], pb["m"], disputes=disputes) if tuple(x) not in seen]
             r["judge"] = jd
-    return {"score": score, "rows": rows, "sections": sections(a, b, sec_pair=sec_pair), "risks": risks(a, b, rows),
+    return {"score": score, "rows": rows, "hidden_template": hidden, "sections": sections(a, b, sec_pair=sec_pair), "risks": risks(a, b, rows),
             "structure": structure(a, b, sec_pair=sec_pair),
             "unfilled": unfilled_fields(b, rows),
             "key_terms": key_numbers(a, b, rows),
