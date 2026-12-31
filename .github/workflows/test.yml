@@ -28,7 +28,7 @@ jobs:
         run: |
           node --input-type=module --check < worker.js
           node --input-type=module --check < pdf_text.js
-          node --test test_pdf_text.mjs
+          node --test test_pdf_text.mjs test_index.mjs
           python3 - <<'PY'
           import pathlib, re
           for name in ("index.html", "judgments.html"):

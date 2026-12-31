@@ -693,6 +693,7 @@ td.num-col,th.num-col{text-align:right}
   user-select:none;
   white-space:nowrap;
 }
+.redact-names{font:inherit;font-size:13px;padding:4px 10px;width:15em;max-width:100%;border:1px solid var(--line-2);border-radius:var(--radius-sm);background:var(--surface);color:var(--fg)}
 .redact-pill input{margin:0;accent-color:var(--accent)}
 .redact-pill.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
 
@@ -952,43 +953,62 @@ function saveRedlines(list){
   evalRedlines();
   if(rows.length){bar();draw()}
 }
+const nfkc=s=>String(s??'').normalize('NFKC');
 function parseCnNum(s){
   const m={'零':0,'〇':0,'一':1,'壹':1,'二':2,'貳':2,'兩':2,'三':3,'參':3,'四':4,'肆':4,'五':5,'伍':5,'六':6,'陸':6,'七':7,'柒':7,'八':8,'捌':8,'九':9,'玖':9};
   if(/^\d+(?:\.\d+)?$/.test(s))return parseFloat(s);
+  if(s=='半')return .5;
+  const big=s.match(/^(.*?)([億萬])(.*)$/);
+  if(big)return (parseCnNum(big[1])||1)*(big[2]=='億'?1e8:1e4)+(big[3]?parseCnNum(big[3]):0);
+  const [int,dec]=s.split('點');
   let total=0,cur=0;
-  for(const ch of s){
+  if(/^[^十拾百佰千仟]{2,}$/.test(int))cur=Number([...int].map(ch=>m[ch]??'').join('')); // 一〇〇 這種逐位寫法
+  else for(const ch of int){
     if(ch in m)cur=m[ch];
     else if(ch=='十'||ch=='拾'){total+=(cur||1)*10;cur=0}
     else if(ch=='百'||ch=='佰'){total+=(cur||1)*100;cur=0}
     else if(ch=='千'||ch=='仟'){total+=(cur||1)*1000;cur=0}
   }
-  return total+cur;
+  return total+cur+(dec?Number('0.'+[...dec].map(ch=>m[ch]??'').join('')):0);
 }
+const CN_NUM='[零〇一二三四五六七八九十百千壹貳參肆伍陸柒捌玖拾佰仟兩點]+', NUM=`(?:\\d+(?:\\.\\d+)?|${CN_NUM})`;
+const UNIT_DAYS={日:1,天:1,週:7,周:7,月:30,季:90,年:365};
 function extractNumsForUnit(text,unit){
-  // 去掉日期與括號填寫說明，避免把民國年月日誤判為期限
-  const s=text.replace(/\([^()]*(?:載明|填寫|勾選|未載明)[^()]*\)/g,' ')
-    .replace(/(?:中華民國|民國)?\s*\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/g,' ')
-    .replace(/,/g,'');
+  // 全形轉半形，去掉日期與括號填寫說明，避免把民國年月日或說明裡的預設值誤判為期限
+  const s=nfkc(text).replace(/\([^()]*(?:載明|填寫|勾選)[^()]*\)/g,' ')
+    .replace(/(?:中華民國|民國)?\s*\d{2,4}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?/g,' ')
+    .replace(/(?:中華民國|民國)\s*\d+\s*年/g,' ')
+    .replace(/(\d),(?=\d{3})/g,'$1');
   const out=[];
-  const push=(v,raw)=>{if(Number.isFinite(v))out.push([v,raw])};
-  if(unit=='‰'){
-    for(const m of s.matchAll(/(\d+(?:\.\d+)?)\s*‰/g))push(parseFloat(m[1]),m[0]);
-    for(const m of s.matchAll(/千分之([零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾兩\d.]+)/g))push(parseCnNum(m[1]),m[0]);
-    for(const m of s.matchAll(/萬分之([零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾兩\d.]+)/g))push(parseCnNum(m[1])/10,m[0]);
-  }else if(unit=='%'){
-    for(const m of s.matchAll(/(\d+(?:\.\d+)?)\s*%/g))push(parseFloat(m[1]),m[0]);
-    for(const m of s.matchAll(/百分之([零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾兩\d.]+)/g))push(parseCnNum(m[1]),m[0]);
-  }else if(unit=='日'){
-    for(const m of s.matchAll(/(?<![第\d])(\d+(?:\.\d+)?)\s*(?:個?(?:工作|日曆)?[日天])/g))push(parseFloat(m[1]),m[0]);
-    for(const m of s.matchAll(/(?<![第])([一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾兩]+)\s*(?:個?(?:工作|日曆)?[日天])/g))push(parseCnNum(m[1]),m[0]);
-  }else if(unit=='年'){
-    for(const m of s.matchAll(/(?<![第\d])(\d+(?:\.\d+)?)\s*年/g))push(parseFloat(m[1]),m[0]);
-    for(const m of s.matchAll(/(?<![第])([一二三四五六七八九十壹貳參肆伍陸柒捌玖拾兩]+)\s*年/g))push(parseCnNum(m[1]),m[0]);
+  const push=(v,raw)=>{if(Number.isFinite(v))out.push([Math.round(v*1e6)/1e6,raw.trim()])};
+  if(unit=='‰'||unit=='%'){
+    const RE=new RegExp(`(\\d+(?:\\.\\d+)?)\\s*([‰%])|([百千萬])分之\\s*(${NUM})`,'g');
+    for(const m of s.matchAll(RE)){
+      const u=m[2]||{百:'%',千:'‰',萬:'萬'}[m[3]], n=m[1]?parseFloat(m[1]):parseCnNum(m[4]);
+      const permille=u=='%'?n*10:u=='萬'?n/10:n;
+      if(unit=='‰'&&u=='%'){
+        // 同段的「20%」多半是上限而非日罰率：排除上限，且要寫明按日計或數值夠小
+        const before=s.slice(0,m.index).split(/[,。;、]/).pop(), after=s.slice(m.index+m[0].length).split(/[,。;、]/)[0];
+        if(/上限|為限|不超過|不逾|至多|最高|累計/.test(before)||/上限|為限/.test(after))continue;
+        if(n>=5&&!/每日|每天|按日|逐日/.test(before))continue;
+      }
+      if(unit=='%'&&u!='%'&&permille<10)continue; // 日罰率不拿來比百分比門檻
+      push(unit=='%'?permille/10:permille,m[0]);
+    }
+  }else if(unit in UNIT_DAYS){
+    const RE=new RegExp(`(?<![第\\d.零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾兩])(${NUM}|半)\\s*個?(?:工作|日曆)?([日天週周月季年])(?!度)`,'g');
+    // 月、季、年之間按月換算（12 個月＝1 年），其餘以 1 個月 30 日、1 年 365 日估算
+    const months={月:1,季:3,年:12};
+    for(const m of s.matchAll(RE)){
+      if(unit=='日'&&m[2]=='年')continue; // 以日計的門檻遇到「未滿1年」多半在講別的事
+      const n=parseCnNum(m[1]);
+      push(months[m[2]]&&months[unit]?n*months[m[2]]/months[unit]:n*UNIT_DAYS[m[2]]/UNIT_DAYS[unit],m[0]);
+    }
   }else if(unit=='次'){
-    for(const m of s.matchAll(/(?<![第\d])(\d+)\s*次/g))push(parseFloat(m[1]),m[0]);
-    for(const m of s.matchAll(/(?<![第])([一二三四五六七八九十壹貳參肆伍陸柒捌玖拾兩]+)\s*次/g))push(parseCnNum(m[1]),m[0]);
+    for(const m of s.matchAll(new RegExp(`(?<![第\\d零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾兩])(${NUM})\\s*次`,'g')))push(parseCnNum(m[1]),m[0]);
   }else if(unit=='元'){
-    for(const m of s.matchAll(/(\d+(?:\.\d+)?)\s*(萬)?元/g))push(parseFloat(m[1])*(m[2]?10000:1),m[0]);
+    for(const m of s.matchAll(/(\d+(?:\.\d+)?)\s*([萬億])?元/g))push(parseFloat(m[1])*({萬:1e4,億:1e8}[m[2]]||1),m[0]);
+    for(const m of s.matchAll(/(?<![\d多單])([零〇一二三四五六七八九十百千萬億壹貳參肆伍陸柒捌玖拾佰仟兩]+)元/g))push(parseCnNum(m[1]),m[0]);
   }
   return out;
 }
@@ -998,15 +1018,16 @@ function evalRedlines(R=rows){
   for(const r of R){
     const hits=[];
     if(r.b&&!isPdfNote(r.b)){
+      const txt=nfkc(r.b), words=t=>nfkc(t).split(/[,、\n]/).map(s=>s.trim()).filter(Boolean);
       for(const rl of rules){
         if(rl.type=='number'){
-          const kws=(rl.keyword||'').split(/[,，、\n]/).map(s=>s.trim()).filter(Boolean);
-          if(kws.length&&!kws.some(w=>r.b.includes(w)))continue;
+          const kws=words(rl.keyword);
+          if(kws.length&&!kws.some(w=>txt.includes(w)))continue;
           const hit=extractNumsForUnit(r.b,rl.unit||'‰').find(([v])=>cmpOp(v,rl.op||'>',Number(rl.val)));
           if(hit)hits.push({name:rl.name,action:rl.action||'必提釋疑',detail:`出現「${hit[1]}」（門檻 ${rl.op}${rl.val}${rl.unit}）`});
         }else{
-          const kws=(rl.terms||'').split(/[,，、\n]/).map(s=>s.trim()).filter(Boolean);
-          const found=kws.find(w=>r.b.includes(w));
+          const kws=words(rl.terms);
+          const found=kws.find(w=>txt.includes(w));
           if(found)hits.push({name:rl.name,action:rl.action||'必提釋疑',detail:`命中關鍵詞「${found}」`});
         }
       }
@@ -1017,7 +1038,10 @@ function evalRedlines(R=rows){
 
 // 招標釋疑／修約清單（依合約存在 localStorage）
 const rfiKey=doc=>'contract-compare:rfi:'+doc;
-const rowKey=r=>`${r.sec}::${r.lb||r.la||''}::${(r.b||r.a||'').slice(0,24)}`;
+const baseKey=r=>`${r.sec}::${r.lb||r.la||''}::${(r.b||r.a||'').slice(0,24)}`;
+// 同條開頭相同的段落加序號區分；第一段沿用原本的鍵，舊紀錄仍讀得到
+function keyRows(R){const seen={};for(const r of R){const k=baseKey(r),n=seen[k]=(seen[k]||0)+1;r._key=n>1?`${k}#${n}`:k}}
+const rowKey=r=>r._key||baseKey(r);
 function loadRfi(){try{return JSON.parse(lsGet(rfiKey($('b').value))||'{}')||{}}catch{return {}}}
 function saveRfi(map){
   const doc=$('b').value;if(!doc)return;
@@ -1055,31 +1079,48 @@ function rfiCount(){
   return rows.filter(r=>map[rowKey(r)]).length;
 }
 
-// 去識別化（純前端規則遮蔽機關／廠商名稱、個資與具體報價金額，保留比率與期限供審約）
+// 去識別化（純前端規則遮蔽名稱、個資與金額，保留比率與期限供審約；規則抓不全，匯出後要人工確認）
+const REDACT_NOTE='已套用規則遮蔽，可能有遺漏，提供他人前請人工確認';
+const REDACT_NAMES_KEY='contract-compare:redact-names';
+const customNames=()=>nfkc(lsGet(REDACT_NAMES_KEY)).split(/[,、;\n]/).map(s=>s.trim()).filter(s=>s.length>1);
+const partyCache=new WeakMap();
 function extractPartyNames(R=rows){
-  const names=new Set(), skip=/^(?:甲方|乙方|機關|廠商|本機關|承商|得標廠商|招標機關|契約|合約|立契約書人|委託人|受託人)$/;
-  for(const r of R){
-    if(!r.b||(r.sec!='前言'&&!/立契約書人|以下簡稱|甲方[：:]|乙方[：:]/.test(r.b)))continue;
-    for(const m of r.b.matchAll(/(?:甲方|乙方|機關|廠商|委託人|受託人)\s*[：:]\s*([^\s，,。；;（()）「」]{2,30})/g)){
-      const v=m[1].trim();if(v.length>=2&&!skip.test(v))names.add(v);
+  if(partyCache.has(R))return partyCache.get(R);
+  const names=new Set(), skip=/^(?:立契約書人|甲方|乙方|機關|廠商|本機關|承商|得標廠商|招標機關|契約|合約|委託人|受託人|代表人|負責人|簽章|簽名|蓋章)$|(?:機關|廠商)$|^_+$/;
+  const role='(?:甲方|乙方|機關|廠商|委託人|受託人)', word='[^\\s,。;()「」:]';
+  const add=v=>{
+    v=v.trim();
+    for(const x of [v,v.replace(/^[及與和]/,'')]){
+      const y=x.replace(/^(?:立契約書人|招標機關|得標廠商)/,'').trim();
+      if(y.length>=2&&!skip.test(y))names.add(y);
     }
-    for(const m of r.b.matchAll(/([^\s，,。；;（()）「」：:]{2,30}?)\s*[（(]以下簡稱[「『"]?(?:甲方|乙方|機關|廠商)/g)){
-      const v=m[1].replace(/^立契約書人/,'').trim();if(v.length>=2&&!skip.test(v))names.add(v);
-    }
+  };
+  for(const r of R)for(const raw of [r.a,r.b]){
+    if(!raw)continue;
+    const t=nfkc(raw);
+    for(const m of t.matchAll(/(?:代表人|負責人|代理人|聯絡人|聯絡窗口|承辦人|承辦人員|經辦人|專案經理|計畫主持人)(?:姓名)?\s*:\s*([\u4e00-\u9fff]{2,4}?)(?=$|[^\u4e00-\u9fff]|先生|女士|小姐|電話|手機|傳真|地址|住址|職稱|身分證|統一編號|統編|簽章|蓋章)/g))add(m[1]);
+    if(r.sec!='前言'&&!/立契約書人|以下簡稱|甲方:|乙方:/.test(t))continue;
+    for(const m of t.matchAll(new RegExp(`${role}\\s*:\\s*(${word}{2,30})`,'g')))add(m[1]);
+    for(const m of t.matchAll(new RegExp(`(${word}{2,30}?)\\s*\\(以下簡稱[「『"]?${role}`,'g')))add(m[1]);
+    for(const m of t.matchAll(new RegExp(`\\(以下簡稱[「『"]?${role}[」』"]?\\)\\s*:\\s*(${word}{2,30})`,'g')))add(m[1]);
   }
-  return [...names].sort((a,b)=>b.length-a.length);
+  const out=[...names];partyCache.set(R,out);return out;
 }
 function redactText(text,R=rows){
   if(!redactOn||!text)return text;
-  let s=String(text);
-  for(const nm of extractPartyNames(R))s=s.split(nm).join('[機關／廠商名稱]');
+  // 全形英數與數字間的全形逗號先轉半形，其餘標點保留原樣
+  let s=String(text).replace(/[０-９Ａ-Ｚａ-ｚ＠－＃]/g,c=>nfkc(c)).replace(/(\d)[，](?=\d{3})/g,'$1,').replace(/(\d)．(?=\d)/g,'$1.');
+  for(const nm of [...new Set([...customNames(),...extractPartyNames(R)])].sort((a,b)=>b.length-a.length))s=s.split(nm).join('[已遮名稱]');
+  const cn='零〇一二三四五六七八九十百千萬億壹貳參肆伍陸柒捌玖拾佰仟兩';
   s=s.replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[Email]')
-    .replace(/\b[A-Z][12]\d{8}\b/g,'[身分證字號]')
-    .replace(/(統一編號|統編)\s*[：:]?\s*\d{8}/g,'$1：[統一編號]')
-    .replace(/(帳號|帳戶)\s*[：:]?\s*[\d-]{8,18}/g,'$1：[銀行帳號]')
-    .replace(/(?:0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{3,4}|09\d{2}[-\s]?\d{3}[-\s]?\d{3})/g,'[電話]')
-    .replace(/(?:臺|台|新|桃|高|基|嘉|宜|花|屏|彰|雲|南|苗|澎|金|連)[\u4e00-\u9fff]{1,3}[市縣][\u4e00-\u9fff]{1,4}[區鄉鎮市][\u4e00-\u9fff\d]{1,14}[路街大道段巷弄號樓]+/g,'[地址]')
-    .replace(/(?:新臺幣|新台幣|NT\$|NTD)\s*[\d,，零一二三四五六七八九十百千壹貳參肆伍陸柒捌玖拾佰仟萬億.]+\s*元/g,'新臺幣[金額]元');
+    .replace(/(?<![A-Za-z0-9])[A-Z][1289]\d{8}(?!\d)/g,'[身分證字號]')
+    .replace(/(統一編號|統編)\s*[：:為（(]?\s*\d{8}(?!\d)\s*[）)]?/g,'$1：[統一編號]')
+    .replace(/(帳號|帳戶)\s*[：:為（(]?\s*\d[\d -]{6,20}\d\s*[）)]?/g,'$1：[銀行帳號]')
+    .replace(/(?<![\d.第])(?:[（(]0\d{1,3}[）)]|\+886[-\s]?\d{1,3}|0\d{1,3})[-\s]?\d{3,4}[-\s]?\d{3,4}(?:\s*(?:#|分機|轉)\s*\d+)?(?!\d)/g,'[電話]')
+    .replace(/(?:臺|台|新|桃|高|基|嘉|宜|花|屏|彰|雲|南|苗|澎|金|連)[\u4e00-\u9fff]{1,3}[市縣](?:[\u4e00-\u9fff]{1,4}[區鄉鎮市][\u4e00-\u9fff\d-]{1,14}[路街大道段巷弄號樓]+|[\u4e00-\u9fff]{1,8}[路街道段][\u4e00-\u9fff\d-]{0,12}號(?:\d+樓)?)/g,'[地址]')
+    .replace(new RegExp(`(?:(?:新臺幣|新台幣|NT\\$|NTD|\\$)\\s*(?:[（(]下同[）)])?\\s*)?(?:\\d[\\d,]*(?:\\.\\d+)?\\s*[十百千萬億]*|(?<![＿_${cn}])[${cn.replace(/[百千萬億佰仟]/g,'')}][${cn}]*)\\s*元`,'g'),'[金額]元')
+    .replace(/(?:新臺幣|新台幣|NT\$|NTD|\$)\s*(?:[（(]下同[）)])?\s*\d[\d,]*(?:\.\d+)?/g,'[金額]')
+    .replace(/(?<![\d,])\d{1,3}(?:,\d{3})+(?:\.\d+)?/g,'[金額]');
   return s;
 }
 
@@ -1150,7 +1191,7 @@ async function run(msg=''){
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
     rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];agency=r.agency||[];structure=r.structure||{};
     unfilled=r.unfilled||[];keyTerms=r.key_terms||[];extRefs=r.external_refs||[];
-    evalRedlines();
+    keyRows(rows);evalRedlines();
     low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
     hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):'')+pdfWarn());bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
@@ -1188,11 +1229,13 @@ function bar(){
   rlBtn.onclick=openRedlineModal;
   actions.append(rlBtn);
   const rdLab=el('label','redact-pill'+(redactOn?' on':''));
-  rdLab.title='匯出 CSV、摘要或釋疑表時，自動遮蔽機關／廠商名稱、統編、電話、Email、地址、帳號與具體金額';
+  rdLab.title='匯出 CSV、摘要或釋疑表時，依規則遮蔽名稱、統編、電話、Email、地址、帳號與金額。規則可能遺漏，提供他人前請人工確認';
   const rdChk=el('input');rdChk.type='checkbox';rdChk.checked=redactOn;
-  rdChk.onchange=()=>{redactOn=rdChk.checked;lsSet(REDACT_KEY,redactOn?'1':'0');rdLab.classList.toggle('on',redactOn)};
+  rdChk.onchange=()=>{redactOn=rdChk.checked;lsSet(REDACT_KEY,redactOn?'1':'0');rdLab.classList.toggle('on',redactOn);rdNames.hidden=!redactOn};
+  const rdNames=el('input','redact-names');rdNames.placeholder='另外要遮的名稱，用、分隔';rdNames.setAttribute('aria-label','另外要遮蔽的名稱，用頓號分隔');rdNames.value=lsGet(REDACT_NAMES_KEY)||'';rdNames.hidden=!redactOn;
+  rdNames.oninput=()=>lsSet(REDACT_NAMES_KEY,rdNames.value);
   rdLab.append(rdChk,'去識別化');
-  actions.append(rdLab);
+  actions.append(rdLab,rdNames);
   if(mode!='sec'){const csv=el('button','btn-sm','匯出 CSV');csv.onclick=exportCsv;actions.append(csv)}
   const briefCopy=el('button','btn-sm','複製摘要');briefCopy.title='複製結構化 Markdown 差異與風險摘要，方便轉寄審約、討論或整理釋疑';briefCopy.onclick=()=>copyBrief(briefCopy);actions.append(briefCopy);
   const briefDl=el('button','btn-sm','下載 .md');briefDl.title='下載契約審閱摘要（Markdown 檔）';briefDl.onclick=downloadBrief;actions.append(briefDl);
@@ -1386,16 +1429,17 @@ function rfiEntries(){
   for(const r of rows){const k=rowKey(r);if(map[k])out.push({r,k,item:map[k]})}
   return out;
 }
+const baseLabel=()=>redactOn&&base.startsWith('contracts/')?'[已去識別化合約]':(base||'').replace(/^[^/]+\//,'').replace(/\.\w+$/,'');
 function buildRfiMd(){
   const list=rfiEntries();
   const cName=redactOn?'[已去識別化合約]':($('b').selectedOptions[0]?.textContent||'未命名合約');
-  const bName=(base||'').replace(/^[^/]+\//,'').replace(/\.\w+$/,'');
+  const bName=baseLabel();
   const out=[
     '# 招標釋疑／修約建議清單',
     '',
     `- 標的契約：${cName}`,
     `- 對照範本：${bName||'未指定'}`,
-    `- 整理項目：共 ${list.length} 項${redactOn?'（已套用去識別化）':''}`,
+    `- 整理項目：共 ${list.length} 項${redactOn?`（${REDACT_NOTE}）`:''}`,
     '',
     '| # | 優先度 | 條次 | 合約原文 | 範本依據／風險說明 | 建議修正或釋疑內容 | 內部備註 |',
     '|---:|---|---|---|---|---|---|',
@@ -1415,7 +1459,7 @@ async function copyRfi(btn){
   try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(md);ok=true}}catch{}
   if(!ok){try{const t=el('textarea');t.value=md;t.style.cssText='position:fixed;opacity:0';document.body.append(t);t.select();ok=document.execCommand('copy');t.remove()}catch{}}
   if(!ok)return downloadRfi();
-  hint(`已複製招標釋疑表（${list.length} 項${redactOn?'，已去識別化':''}）。`);
+  hint(`已複製招標釋疑表（${list.length} 項）。${redactOn?REDACT_NOTE+'。':''}`);
   if(btn){const p=btn.textContent;btn.textContent='已複製 ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent=p},1800)}
 }
 function downloadRfi(){
@@ -1424,7 +1468,7 @@ function downloadRfi(){
   const a=el('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));
   a.download=(redactOn?'contract':($('b').selectedOptions[0]?.textContent||'contract'))+'_招標釋疑表.md';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  hint(`已下載招標釋疑表（${list.length} 項${redactOn?'，已去識別化':''}）。`);
+  hint(`已下載招標釋疑表（${list.length} 項）。${redactOn?REDACT_NOTE+'。':''}`);
 }
 function drawRfi(){
   const out=[el('p','intro','挑選對廠商不利或需要澄清的條文，自動帶入工程會範本原文與判決依據，組裝成可依《政府採購法》第 41 條提出之招標釋疑或修約建議表。內容只存在本機瀏覽器。')];
@@ -1768,10 +1812,10 @@ function exportCsv(){
   }
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));
   a.download=(redactOn?'contract':($('b').selectedOptions[0]?.textContent||'contract'))+({risk:'_風險條款.csv',audit:'_重點盤點.csv',rfi:'_招標釋疑表.csv',case:'_判決提醒.csv',check:'_履約檢核表.csv',agency:'_機關重點.csv'}[mode]||'_差異.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  if(redactOn)hint('已匯出 CSV（已套用去識別化）。');
+  if(redactOn)hint(`已匯出 CSV。${REDACT_NOTE}。`);
 }
 function buildBrief(ctx){
-  const C=ctx||{contractName:$('b').selectedOptions[0]?.textContent||$('b').value,baseName:(base||'').replace(/^[^/]+\//,'').replace(/\.\w+$/,''),low,rows,secs,risk,cases,agency,structure,unfilled,keyTerms,extRefs};
+  const C=ctx||{contractName:$('b').selectedOptions[0]?.textContent||$('b').value,baseName:baseLabel(),low,rows,secs,risk,cases,agency,structure,unfilled,keyTerms,extRefs};
   const R=C.rows||[],S=C.secs||[],K=C.risk||[],CS=C.cases||[],AG=C.agency||[],ST=C.structure||{},UF=C.unfilled||[],KT=C.keyTerms||[],ER=C.extRefs||[];
   const realR=R.filter(r=>!isPdfNote(r.a)&&!isPdfNote(r.b));
   const cnt=k=>realR.filter(r=>r.status==k).length, badCnt=realR.filter(r=>(r.judge||[]).some(j=>j[0]=='不利')).length, warnCnt=realR.filter(r=>r.cases&&r.cases.length).length, rlCnt=realR.filter(hasRedline).length;
@@ -1789,7 +1833,7 @@ function buildBrief(ctx){
     `- 原始版（基準）：${C.baseName||'未指定'}`,
     `- 差異統計：修改 ${cnt('修改')}、新增 ${cnt('新增')}、刪除 ${cnt('刪除')}、移動 ${cnt('移動')}、填空 ${cnt('填空')}（字典標「可能不利」${badCnt} 處、公司紅線 ${rlCnt} 段、未填欄位 ${UF.length} 處、命中判決提醒 ${warnCnt} 段）`,
   ];
-  if(redactOn)out.push('- **去識別化**：已遮蔽機關／廠商名稱、聯絡個資、帳號與具體契約金額，僅保留比率與期限供審約判斷。');
+  if(redactOn)out.push(`- **去識別化**：${REDACT_NOTE}。比率與期限保留供審約判斷。`);
   const warn=pdfWarn(R);
   if(warn)out.push(`- **${warn.trim()}** 不可據此認定條文遭刪除或新增。`);
   if(C.low)out.push('- **注意**：本合約與範本差異極大，屬自擬或大幅改寫契約，以下不逐段列出範本刪除條文，請重點檢視缺失條文與風險類別。');
@@ -1885,7 +1929,7 @@ function downloadBrief(){
   const md=buildBrief();
   const a=el('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));
   a.download=(redactOn?'contract':($('b').selectedOptions[0]?.textContent||'contract'))+'_審約摘要.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  hint(`已下載契約審閱摘要（約 ${md.length.toLocaleString()} 字${redactOn?'，已去識別化':''}）。`+pdfWarn());
+  hint(`已下載契約審閱摘要（約 ${md.length.toLocaleString()} 字）。${redactOn?REDACT_NOTE+'。':''}`+pdfWarn());
 }
 async function copyBrief(btn){
   const md=buildBrief();
@@ -1895,7 +1939,7 @@ async function copyBrief(btn){
     try{const t=el('textarea');t.value=md;t.style.cssText='position:fixed;opacity:0';document.body.append(t);t.select();ok=document.execCommand('copy');t.remove()}catch{}
   }
   if(!ok)return downloadBrief();
-  hint(`已複製契約審閱摘要（約 ${md.length.toLocaleString()} 字${redactOn?'，已去識別化':''}）。`+pdfWarn());
+  hint(`已複製契約審閱摘要（約 ${md.length.toLocaleString()} 字）。${redactOn?REDACT_NOTE+'。':''}`+pdfWarn());
   if(btn){const prev=btn.textContent;btn.textContent='已複製 ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent=prev},1800)}
 }
 async function upload(files){
