@@ -43,7 +43,7 @@ WORD_RE = re.compile(r"\w")
 WS_RE = re.compile(r"\s+")
 AFTER_END_RE = re.compile(r"(?<=[。;])\s+")
 TITLE_RE = re.compile(rf"^(?:第\s*{ARTICLE}\s*條(?:之\s*{ARTICLE})?|[{NUM}]+[、.])\s*")
-REF_RE = re.compile(rf"(?:本契約|本合約|契約|合約)\s*第\s*({ARTICLE})\s*條")
+REF_RE = re.compile(rf"(?:本契約|本合約|契約|合約)\s*第\s*(\d+(?:\.\d+)+|{ARTICLE})\s*條(?:之\s*({ARTICLE})(?![{NUM}\d般切定併部項款目種個次年月日天]))?")
 BOX_RE = re.compile(r"[□■]([^□■]*)")
 PARTY_HEAD_RE = re.compile(r"([^\n]{0,80}?)\(以下簡稱[「『\"]?(甲方|乙方)")
 PARTY_LINE_RE = re.compile(r"(?:^|[：:；;、,，])\s*(甲方|乙方)\s*[:：]\s*([^，,、；;\n]+)$")
@@ -55,9 +55,12 @@ COLON_END_RE = re.compile(r":(?:\([^()]*\))?$")
 CN_DIGITS = "零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾佰兩"
 CN_NORM = str.maketrans("壹貳參肆伍陸柒捌玖拾佰兩仟〇", "一二三四五六七八九十百二千零")
 PCT_CN_RE = re.compile(rf"([百千萬])分之([{CN_DIGITS}]+(?:點[{CN_DIGITS}]+)?|\d+(?:\.\d+)?)")
-NUM_CN_RE = re.compile(rf"([{CN_DIGITS}]+)(?=個?(?:倍|次|日|天|工作天|日曆天|月|年|小時|週|周|季))")
+NUM_CN_RE = re.compile(rf"(?<![第{CN_DIGITS}])([{CN_DIGITS}]+)(?=個?(?:倍|次|日|天|工作天|日曆天|月|年|小時|週|周|季))")
 COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-AMOUNT_RE = re.compile(r"(\d+(?:\.\d+)?)(個?(?:工作|日曆)?)(‰|%|倍|次|小時|週|周|季|[日天月年元])")
+AMOUNT_RE = re.compile(r"(?<![第\d])(?<!\d\.)(\d+(?:\.\d+)?)(個?(?:工作|日曆)?)(‰|%|倍|次|小時|週|周|季|[日天月年元])")
+# 上限與數字之間不能隔著別的數字或標點，否則是在說另一個數字
+CAP_LEFT_RE = re.compile(r"(?<!無)(?<!為)(?<!未設)(?<!不設)上限[^\d，,、。;；]{0,16}$")
+CAP_RIGHT_RE = re.compile(r"[^\d，,、。;；]{0,8}(?:為(?:其|最高)?上?限|之上限)")
 VALID_UNITS = set("‰%倍次日天月年小時元週周季")
 # 日期先遮掉，避免把「114年3月15日」的日、月、年當成期限長度
 DATE_RE = re.compile(
@@ -87,10 +90,10 @@ def to_text(path):
     if path.suffix.lower() == ".docx":
         return docx_text(path.read_bytes())
     out = CACHE / path.parent.name / (path.name + ".docx")
-    mtime = path.stat().st_mtime
-    if not out.exists() or out.stat().st_mtime < mtime:
+    mtime = path.stat().st_mtime_ns
+    if not out.exists() or out.stat().st_mtime_ns < mtime:
         with _lock:
-            if not out.exists() or out.stat().st_mtime < mtime:
+            if not out.exists() or out.stat().st_mtime_ns < mtime:
                 exe = shutil.which("soffice") or shutil.which("libreoffice")
                 if not exe and pathlib.Path("/Applications/LibreOffice.app/Contents/MacOS/soffice").exists():
                     exe = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
@@ -115,8 +118,11 @@ def to_text(path):
     return docx_text(out.read_bytes())
 
 
+HYPHENS = str.maketrans({**{c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"}, "\u00ad": None})
+
+
 def norm(s):
-    return unicodedata.normalize("NFKC", s.translate(BOX))
+    return unicodedata.normalize("NFKC", s.translate(BOX)).translate(HYPHENS)
 
 
 def squash(s):
@@ -127,7 +133,8 @@ def squash(s):
 
 
 def squash_display(s):
-    """畫面用：保留原文標點與全半形，只把空白欄位畫成＿＿並去掉多餘空白。"""
+    """畫面用：保留原文標點與全半形，只把空白欄位畫成＿＿並去掉多餘空白與不可見軟連字號。"""
+    s = s.replace("\u00ad", "")
     s = re.sub(r"(?<=[。；;])\s+", "", s.strip("\n\r\t")).lstrip()
     s = RAW_BLANK_RE.sub(
         lambda m: m[0] if m[0].isspace() and m.end() == len(s) and s[m.start() - 1] not in ":：為" else "＿＿", s)
@@ -251,12 +258,13 @@ def _parse(raw_text, normed, head):
 
 
 @lru_cache(maxsize=128)
-def _load(path, mtime):
+def _load(path, mtime_ns, size):
     return parse(to_text(path))
 
 
 def load(path):
-    return _load(str(path), pathlib.Path(path).stat().st_mtime)
+    st = pathlib.Path(path).stat()
+    return _load(str(path), st.st_mtime_ns, st.st_size)
 
 
 def _fill(tpl, con):
@@ -301,18 +309,6 @@ def fill_match(tpl, con):
     for n in cn:
         tn.remove(n)
     return [x for x in f if x], tn
-
-
-def _fill_raw(tpl, con):
-    """與 fill_match 相同，但保留空白位置（沒填的欄位是空字串），供預設值比對用。"""
-    f = _fill(tpl, con)
-    if f is not None:
-        return f
-    clean = lambda s: s.replace(B, "")
-    tn, cn = [clean(n) for n in NOTE_RE.findall(tpl)], [clean(n) for n in NOTE_RE.findall(con)]
-    if not tn or collections.Counter(cn) - collections.Counter(tn):
-        return None
-    return _fill(NOTE_RE.sub("", tpl), NOTE_RE.sub("", con))
 
 
 def checks(tpl, con):
@@ -373,13 +369,131 @@ def _tokenize_pair(orig, norm_text):
     return (gk, go) if idx == len(tk) else (tk, to)
 
 
+def _myers_opcodes(a, b, max_d=4000):
+    """Myers O((N+M)D) 最短編輯腳本，回傳與 difflib.get_opcodes() 同格式的 (op, i1, i2, j1, j2) 列表。"""
+    n, m = len(a), len(b)
+    if not n and not m:
+        return []
+    if not n:
+        return [("insert", 0, 0, 0, m)]
+    if not m:
+        return [("delete", 0, n, 0, 0)]
+
+    # 共同前後綴快速裁剪
+    s, ea, eb = 0, n, m
+    while s < ea and s < eb and a[s] == b[s]:
+        s += 1
+    while ea > s and eb > s and a[ea - 1] == b[eb - 1]:
+        ea -= 1
+        eb -= 1
+
+    out = []
+    if s:
+        out.append(("equal", 0, s, 0, s))
+
+    N, M = ea - s, eb - s
+    if not N and M:
+        out.append(("insert", s, s, s, eb))
+    elif N and not M:
+        out.append(("delete", s, ea, s, s))
+    elif N and M:
+        limit = min(N + M, max_d)
+        off = limit
+        v = [0] * (2 * limit + 1)
+        trace = []
+        found = -1
+        for d in range(limit + 1):
+            trace.append(v[off - d:off + d + 1])
+            for k in range(-d, d + 1, 2):
+                if k == -d or (k != d and v[k - 1 + off] < v[k + 1 + off]):
+                    x = v[k + 1 + off]
+                else:
+                    x = v[k - 1 + off] + 1
+                y = x - k
+                while x < N and y < M and a[s + x] == b[s + y]:
+                    x += 1
+                    y += 1
+                v[k + off] = x
+                if x >= N and y >= M:
+                    found = d
+                    break
+            if found != -1:
+                break
+
+        if found == -1:
+            out.append(("replace", s, ea, s, eb))
+        else:
+            # 回溯為區段：(kind, i1, i2, j1, j2)
+            rev = []
+            x, y = N, M
+            for d in range(found, 0, -1):
+                snap = trace[d]
+                k = x - y
+                if k == -d or (k != d and snap[k - 1 + d] < snap[k + 1 + d]):
+                    prev_k = k + 1
+                else:
+                    prev_k = k - 1
+                prev_x = snap[prev_k + d]
+                prev_y = prev_x - prev_k
+                if prev_k == k + 1:
+                    x_mid, y_mid = prev_x, prev_y + 1
+                    if x > x_mid:
+                        rev.append(("equal", s + x_mid, s + x, s + y_mid, s + y))
+                    rev.append(("insert", s + prev_x, s + prev_x, s + prev_y, s + y_mid))
+                else:
+                    x_mid, y_mid = prev_x + 1, prev_y
+                    if x > x_mid:
+                        rev.append(("equal", s + x_mid, s + x, s + y_mid, s + y))
+                    rev.append(("delete", s + prev_x, s + x_mid, s + prev_y, s + prev_y))
+                x, y = prev_x, prev_y
+            if x > 0 and y > 0:
+                rev.append(("equal", s, s + x, s, s + y))
+            # 合併相鄰的 delete / insert 為單一 delete / insert / replace
+            i1 = i2 = j1 = j2 = None
+            has_d = has_i = False
+
+            def flush():
+                nonlocal i1, i2, j1, j2, has_d, has_i
+                if has_d or has_i:
+                    op = "replace" if (has_d and has_i) else ("delete" if has_d else "insert")
+                    out.append((op, i1, i2, j1, j2))
+                    i1 = i2 = j1 = j2 = None
+                    has_d = has_i = False
+
+            for op, a1, a2, b1, b2 in reversed(rev):
+                if op == "equal":
+                    flush()
+                    out.append((op, a1, a2, b1, b2))
+                else:
+                    if not (has_d or has_i):
+                        i1, i2, j1, j2 = a1, a2, b1, b2
+                    else:
+                        i2, j2 = a2, b2
+                    if op == "delete":
+                        has_d = True
+                    else:
+                        has_i = True
+            flush()
+
+    if ea < n:
+        out.append(("equal", ea, n, eb, m))
+    return out
+
+
+def _myers_matching_blocks(a, b, max_d=4000):
+    """回傳與 SequenceMatcher.get_matching_blocks() 同格式的 [(i, j, n), ..., (len(a), len(b), 0)]。"""
+    blocks = [(i1, j1, i2 - i1) for op, i1, i2, j1, j2 in _myers_opcodes(a, b, max_d) if op == "equal" and i2 > i1]
+    blocks.append((len(a), len(b), 0))
+    return blocks
+
+
 def inline(pa, pb):
     """詞元級差異 → [[op, a片段, b片段]]。不拆斷數字與英文，並合併夾在改動間的碎裂相同字。"""
     ka, kb = pa["m"].replace(B, "＿＿"), pb["m"].replace(B, "＿＿")
     ta_k, ta_o = _tokenize_pair(pa["text"], ka)
     tb_k, tb_o = _tokenize_pair(pb["text"], kb)
     raw = []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ta_k, tb_k, autojunk=False).get_opcodes():
+    for op, i1, i2, j1, j2 in _myers_opcodes(ta_k, tb_k):
         sa = "".join(ta_o[i1:i2]) if len(ta_o) == len(ta_k) else "".join(ta_k[i1:i2])
         sb = "".join(tb_o[j1:j2]) if len(tb_o) == len(tb_k) else "".join(tb_k[j1:j2])
         kind = "equal" if op == "equal" else "change"
@@ -485,7 +599,8 @@ def _align_sections(ga, gb):
 
 
 def _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
-    """在同條的連續未對齊區間內做保序 DP，支援 1-1、1-k（拆段）、k-1（合段），k ≤ MAX_JOIN。"""
+    """在同條的連續未對齊區間內做保序 DP，支援 1-1、1-k（拆段）、k-1（合段），k ≤ MAX_JOIN。
+    當區間面積超過 MAX_DP_CELLS 時自動改用對角線帶狀 DP，避免硬切造成跨切點錯配。"""
     m, n = len(ia), len(ib)
     if not m or not n:
         return {}, {}, set(), set()
@@ -497,50 +612,90 @@ def _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
             ga, gb = gb, ga
         return 2.0 * sum(idf.get(x, 1.0) for x in ga if x in gb) / (wa + wb)
 
-    def pair_score(i, j):
+    sim_cache = {}
+
+    def get_sim(p, q):
+        key = (p, q)
+        if key in sim_cache:
+            return sim_cache[key]
+        i, j = ia[p], ib[q]
         ai, bj = A[i], B_[j]
         if ai["key"] == bj["key"]:
-            return 2.5
-        if B in ai["m"] and fill_match(ai["m"], bj["m"]) is not None:
-            return 2.2
+            res = 2.5
+        elif B in ai["m"] and fill_match(ai["m"], bj["m"]) is not None:
+            res = 2.2
         # 只有填寫說明被刪掉（沒有空白標記）也要配對，否則標題的說明變動會變成刪除＋新增
-        if (ai["key"] and bj["key"] and (ai["key"] in bj["key"] or bj["key"] in ai["key"])
-                and fill_match(ai["m"], bj["m"]) is not None):
-            return 2.1
-        ga, gb = grams_a[i], grams_b[j]
-        wa, wb = w_a[i], w_b[j]
-        if 2.0 * min(wa, wb) < 0.42 * (wa + wb):
-            return -1.0
-        s = wdice(ga, wa, gb, wb)
-        return s if s >= 0.42 else -1.0
+        elif (ai["key"] and bj["key"] and (ai["key"] in bj["key"] or bj["key"] in ai["key"])
+              and fill_match(ai["m"], bj["m"]) is not None):
+            res = 2.1
+        else:
+            wa, wb = w_a[i], w_b[j]
+            if 2.0 * min(wa, wb) < 0.42 * (wa + wb):
+                res = -1.0
+            else:
+                s = wdice(grams_a[i], wa, grams_b[j], wb)
+                res = s if s >= 0.42 else -1.0
+        sim_cache[key] = res
+        return res
 
-    # 預計算 1-1 分數表
-    sim = [[pair_score(ia[p], ib[q]) for q in range(n)] for p in range(m)]
-    dp = [[0.0] * (n + 1) for _ in range(m + 1)]
-    bt = [[None] * (n + 1) for _ in range(m + 1)]
+    if m * n <= MAX_DP_CELLS:
+        q_lo = [0] * (m + 1)
+        q_hi = [n] * (m + 1)
+    else:
+        band = abs(m - n) + 40
+        if m * (2 * band + 1) > 120000:
+            band = max(abs(m - n) + 8, 60000 // max(m, 1))
+        band = max(band, math.ceil(n / max(m, 1)) + 2)
+        q_lo, q_hi = [], []
+        for p in range(m + 1):
+            center = p * n / m
+            q_lo.append(max(0, math.floor(center - band)))
+            q_hi.append(min(n, math.ceil(center + band)))
+        q_lo[0] = 0
+        q_hi[m] = n
+
+    dp = [[-1.0] * (q_hi[p] - q_lo[p] + 1) for p in range(m + 1)]
+    bt = [[None] * (q_hi[p] - q_lo[p] + 1) for p in range(m + 1)]
+    dp[0][0] = 0.0
 
     for p in range(m + 1):
-        for q in range(n + 1):
-            cur = dp[p][q]
-            if p < m and cur > dp[p + 1][q] or (p < m and bt[p + 1][q] is None and cur == dp[p + 1][q]):
-                dp[p + 1][q] = cur
-                bt[p + 1][q] = (p, q, "del")
-            if q < n and cur > dp[p][q + 1] or (q < n and bt[p][q + 1] is None and cur == dp[p][q + 1]):
-                dp[p][q + 1] = cur
-                bt[p][q + 1] = (p, q, "ins")
+        lo_p, hi_p = q_lo[p], q_hi[p]
+        dp_p, bt_p = dp[p], bt[p]
+        for q in range(lo_p, hi_p + 1):
+            cur = dp_p[q - lo_p]
+            if cur < 0:
+                continue
+            if p < m:
+                lo_n, hi_n = q_lo[p + 1], q_hi[p + 1]
+                if lo_n <= q <= hi_n:
+                    idx = q - lo_n
+                    if cur > dp[p + 1][idx] or (bt[p + 1][idx] is None and cur == dp[p + 1][idx]):
+                        dp[p + 1][idx] = cur
+                        bt[p + 1][idx] = (p, q, "del")
+            if q < hi_p:
+                idx = q + 1 - lo_p
+                if cur > dp_p[idx] or (bt_p[idx] is None and cur == dp_p[idx]):
+                    dp_p[idx] = cur
+                    bt_p[idx] = (p, q, "ins")
             if p < m and q < n:
-                s11 = sim[p][q]
-                if s11 > 0 and cur + s11 > dp[p + 1][q + 1]:
-                    dp[p + 1][q + 1] = cur + s11
-                    bt[p + 1][q + 1] = (p, q, "1-1")
+                lo_n, hi_n = q_lo[p + 1], q_hi[p + 1]
+                if lo_n <= q + 1 <= hi_n:
+                    s11 = get_sim(p, q)
+                    idx = q + 1 - lo_n
+                    if s11 > 0 and cur + s11 > dp[p + 1][idx]:
+                        dp[p + 1][idx] = cur + s11
+                        bt[p + 1][idx] = (p, q, "1-1")
             # 1-k 拆段：A[i] 拆成 B[j]..B[j+k-1]
             if p < m and q + 1 < n:
+                lo_n, hi_n = q_lo[p + 1], q_hi[p + 1]
                 i = ia[p]
                 akey = A[i]["key"]
                 bkeys = []
                 for k in range(1, min(MAX_JOIN, n - q) + 1):
                     bkeys.append(B_[ib[q + k - 1]]["key"])
-                    if k == 1 or any(sim[p][q + r] >= 2.0 for r in range(k)):
+                    if k == 1 or not (lo_n <= q + k <= hi_n):
+                        continue
+                    if any(get_sim(p, q + r) >= 2.0 for r in range(k)):
                         continue
                     la, lb = len(akey), sum(len(x) for x in bkeys)
                     if la < 12 or lb < 12 or 2 * min(la, lb) < 0.72 * (la + lb):
@@ -553,11 +708,12 @@ def _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
                         cg = _bigrams(ckey)
                         cw = sum(idf.get(x, 1.0) for x in cg)
                         sc = wdice(grams_a[i], w_a[i], cg, cw)
-                        best_single = max((sim[p][q + r] for r in range(k)), default=0.0)
+                        best_single = max((get_sim(p, q + r) for r in range(k)), default=0.0)
                         s1k = sc + 0.2 + 0.01 * (k - 2) if sc >= 0.78 and sc >= best_single + 0.12 else -1.0
-                    if s1k > 0 and cur + s1k > dp[p + 1][q + k]:
-                        dp[p + 1][q + k] = cur + s1k
-                        bt[p + 1][q + k] = (p, q, f"1-{k}-exact" if exact else f"1-{k}")
+                    idx = q + k - lo_n
+                    if s1k > 0 and cur + s1k > dp[p + 1][idx]:
+                        dp[p + 1][idx] = cur + s1k
+                        bt[p + 1][idx] = (p, q, f"1-{k}-exact" if exact else f"1-{k}")
             # k-1 合段：A[i]..A[i+k-1] 合成 B[j]
             if p + 1 < m and q < n:
                 j = ib[q]
@@ -565,7 +721,9 @@ def _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
                 akeys = []
                 for k in range(1, min(MAX_JOIN, m - p) + 1):
                     akeys.append(A[ia[p + k - 1]]["key"])
-                    if k == 1 or any(sim[p + r][q] >= 2.0 for r in range(k)):
+                    if k == 1 or not (q_lo[p + k] <= q + 1 <= q_hi[p + k]):
+                        continue
+                    if any(get_sim(p + r, q) >= 2.0 for r in range(k)):
                         continue
                     la, lb = sum(len(x) for x in akeys), len(bkey)
                     if la < 12 or lb < 12 or 2 * min(la, lb) < 0.72 * (la + lb):
@@ -578,16 +736,17 @@ def _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
                         cg = _bigrams(ckey)
                         cw = sum(idf.get(x, 1.0) for x in cg)
                         sc = wdice(cg, cw, grams_b[j], w_b[j])
-                        best_single = max((sim[p + r][q] for r in range(k)), default=0.0)
+                        best_single = max((get_sim(p + r, q) for r in range(k)), default=0.0)
                         sk1 = sc + 0.2 + 0.01 * (k - 2) if sc >= 0.78 and sc >= best_single + 0.12 else -1.0
-                    if sk1 > 0 and cur + sk1 > dp[p + k][q + 1]:
-                        dp[p + k][q + 1] = cur + sk1
-                        bt[p + k][q + 1] = (p, q, f"{k}-1-exact" if exact else f"{k}-1")
+                    idx = q + 1 - q_lo[p + k]
+                    if sk1 > 0 and cur + sk1 > dp[p + k][idx]:
+                        dp[p + k][idx] = cur + sk1
+                        bt[p + k][idx] = (p, q, f"{k}-1-exact" if exact else f"{k}-1")
 
     pair, joins, used_a_extra, used_b_extra = {}, {}, set(), set()
     p, q = m, n
     while p > 0 or q > 0:
-        pp, qq, op = bt[p][q]
+        pp, qq, op = bt[p][q - q_lo[p]]
         if op == "1-1":
             pair[ib[qq]] = ia[pp]
         elif op in ("del", "ins"):
@@ -608,19 +767,6 @@ def _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
             used_a_extra.update(ai[1:])
         p, q = pp, qq
     return pair, joins, used_a_extra, used_b_extra
-
-
-def _dp_align_gap_split(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf):
-    """超長未對齊區間分段做 DP，避免整段被 25000 格上限跳過。"""
-    if not ia or not ib:
-        return {}, {}, set(), set()
-    if len(ia) * len(ib) <= MAX_DP_CELLS or min(len(ia), len(ib)) <= 1:
-        return _dp_align_gap(A, B_, ia, ib, grams_a, grams_b, w_a, w_b, idf)
-    cut_a = max(1, len(ia) // 2)
-    cut_b = max(1, min(len(ib) - 1, round(len(ib) * cut_a / len(ia)))) if len(ib) > 1 else len(ib)
-    p1, j1, a1, b1 = _dp_align_gap_split(A, B_, ia[:cut_a], ib[:cut_b], grams_a, grams_b, w_a, w_b, idf)
-    p2, j2, a2, b2 = _dp_align_gap_split(A, B_, ia[cut_a:], ib[cut_b:], grams_a, grams_b, w_a, w_b, idf)
-    return ({**p1, **p2}, {**j1, **j2}, a1 | a2, b1 | b2)
 
 
 def _align_detail(A, B_):
@@ -657,12 +803,11 @@ def _align_detail(A, B_):
                 pair[j] = i
                 used_a.add(i)
             continue
-        sm = difflib.SequenceMatcher(None, ka, kb, autojunk=False)
         prev_p = prev_q = 0
-        for p, q, n in sm.get_matching_blocks():
+        for p, q, n in _myers_matching_blocks(ka, kb):
             gp, gq = ia[prev_p:p], ib[prev_q:q]
             if gp and gq:
-                dp_pair, dp_joins, ex_a, ex_b = _dp_align_gap_split(A, B_, gp, gq, grams_a, grams_b, w_a, w_b, idf)
+                dp_pair, dp_joins, ex_a, ex_b = _dp_align_gap(A, B_, gp, gq, grams_a, grams_b, w_a, w_b, idf)
                 pair.update(dp_pair)
                 used_a.update(dp_pair.values())
                 used_a.update(ex_a)
@@ -789,8 +934,8 @@ def _joined(P, idx):
             **{k: "".join(x[k] for x in parts) for k in ("text", "m", "key")}}
 
 
-def compare(A, B_):
-    """A 為基準、B_ 為合約 → 依合約順序排列的差異列。"""
+def _compare_detail(A, B_):
+    """A 為基準、B_ 為合約 → (差異列, {b條名: a條名})。"""
     pair, sec_pair, joins = _align_detail(A, B_)
     b_of_a = {i: j for j, i in pair.items()}
     deleted_after, last = {}, -1
@@ -861,7 +1006,12 @@ def compare(A, B_):
             rows.append(row(status, notes=notes, diff=inline(a, b) if status in ("修改", "填空") else None,
                              ai=ai_idx, bj=bj_idx))
         rows += [row("刪除", i) for i in deleted_after.get(j, [])]
-    return rows
+    return rows, sec_pair
+
+
+def compare(A, B_):
+    """A 為基準、B_ 為合約 → 依合約順序排列的差異列。"""
+    return _compare_detail(A, B_)[0]
 
 
 def similarity(A, B_):
@@ -869,11 +1019,11 @@ def similarity(A, B_):
     return len(a & b) / (len(a | b) or 1)
 
 
-def sections(A, B_):
+def sections(A, B_, sec_pair=None):
     """逐條對照：依條名與用字把兩邊的條配對。給結構或用語與範本差很多的合約用。
     → [{a, b, pa, pb}]，依合約順序；a 或 b 為 None 表示另一邊找不到對應的條。"""
     ga, gb = _group_secs(A), _group_secs(B_)
-    pair = _align_sections(ga, gb)
+    pair = _align_sections(ga, gb) if sec_pair is None else sec_pair
     used = set(pair.values())
     keys_a, keys_b = {p["key"] for p in A}, {p["key"] for p in B_}
     show = lambda P, other: [[p["label"], p["text"], p["key"] in other] for p in P]
@@ -883,7 +1033,9 @@ def sections(A, B_):
 
 
 def _art_label(sec):
-    """條名開頭的條號 → (顯示字樣, (主號, 之號))；沒有條號回傳 (None, None)。"""
+    """條名開頭的條號 → (顯示字樣, (主號, 之號))；沒有條號或為附件時回傳 (None, None)。"""
+    if ATTACH_RE.match(sec):
+        return None, None
     m = re.match(rf"^第\s*({ARTICLE})\s*條(?:之\s*({ARTICLE}))?", sec)
     if m:
         def num(x):
@@ -912,10 +1064,10 @@ def _art_label(sec):
     return None, None
 
 
-def structure(A, B_):
+def structure(A, B_, sec_pair=None):
     """條層結構變更：整條順序、條號變更、疑似失效的「本契約第 X 條」引用。"""
     ga, gb = _group_secs(A), _group_secs(B_)
-    pair = _align_sections(ga, gb)
+    pair = _align_sections(ga, gb) if sec_pair is None else sec_pair
     a_pos = {s: i for i, s in enumerate(ga)}
     b_pos = {s: i for i, s in enumerate(gb)}
     paired = [(b, a) for b, a in pair.items() if a in a_pos and b in b_pos]
@@ -929,19 +1081,35 @@ def structure(A, B_):
         lb, nb = _art_label(b)
         if la and lb and na != nb:
             renumbered.append({"from": a, "to": b, "from_no": la, "to_no": lb})
-    nums_b = {_art_label(s)[1][0] for s in gb if _art_label(s)[1] is not None}
+    art_nums_b = {_art_label(s)[1] for s in gb if _art_label(s)[1] is not None}
+    main_nums_b = {k[0] for k in art_nums_b}
+
+    def _parse_ref_num(raw):
+        raw = WS_RE.sub("", norm(raw))
+        try:
+            return int(raw)
+        except ValueError:
+            return _cn(raw)
+
     broken, seen = [], set()
     for p in B_:
         for m in REF_RE.finditer(p["text"]):
-            raw = WS_RE.sub("", norm(m.group(1)))
-            try:
-                n = int(raw)
-            except ValueError:
+            g1 = WS_RE.sub("", norm(m.group(1)))
+            if "." in g1:
+                parts = g1.split(".")
                 try:
-                    n = _cn(raw)
+                    key = (int(parts[0]), ".".join(parts[1:]))
+                except ValueError:
+                    continue
+            else:
+                try:
+                    main = _parse_ref_num(g1)
+                    sub = _parse_ref_num(m.group(2)) if m.group(2) else None
                 except (ValueError, IndexError):
                     continue
-            if n not in nums_b and (p["sec"], m.group(0)) not in seen:
+                key = (main, sub)
+            exists = (key in art_nums_b or key[0] in main_nums_b) if key[1] is None else (key in art_nums_b)
+            if not exists and (p["sec"], m.group(0)) not in seen:
                 seen.add((p["sec"], m.group(0)))
                 broken.append({"sec": p["sec"], "label": p["label"], "ref": m.group(0)})
     return {"moved": moved, "renumbered": renumbered, "broken_refs": broken}
@@ -1156,7 +1324,7 @@ def _arabic(s):
     def pct(m):
         whole, _, frac = m[2].partition("點")
         n = m[2] if "." in m[2] else str(_cn(whole)) + ("." + "".join(str(_cn(c)) for c in frac) if frac else "")
-        return f"{float(n) / 10:g}‰" if m[1] == "萬" else n + "%‰"[m[1] == "千"]
+        return f"{_num_str(float(n) / 10)}‰" if m[1] == "萬" else n + "%‰"[m[1] == "千"]
 
     s = PCT_CN_RE.sub(pct, COMMA_RE.sub("", s))
     s = NUM_CN_RE.sub(lambda m: str(_cn(m[1])), s)
@@ -1176,38 +1344,55 @@ def _strip_dates(s):
     return DATE_RE.sub(" ", s)
 
 
+def _amount_item(num, qual, u):
+    val = float(num)
+    if u == "‰":
+        return (val, "‰", u, "ratio", val / 10.0)
+    if u == "%":
+        return (val, "%", u, "ratio", val)
+    if u == "倍":
+        return (val, "倍", u, "mult", val)
+    if u == "次":
+        return (val, "次", u, "count", val)
+    if u == "小時":
+        return (val, "小時", u, "time", val / 24.0)
+    if u in ("日", "天"):
+        if "工作" in qual:
+            return (val, "工作" + u, u, "time", val * 1.4)
+        return (val, ("日曆" if "日曆" in qual else "") + u, u, "time", val)
+    if u in ("週", "周"):
+        return (val, u, "日", "time", val * 7.0)
+    if u == "季":
+        return (val, "季", "月", "time", val * 365.0 / 4)
+    if u == "月":
+        return (val, "月", u, "time", val * 365.0 / 12)
+    if u == "年":
+        return (val, "年", u, "time", val * 365.0)
+    if u == "元":
+        return (val, "元", u, "money", val)
+    return None
+
+
 def _amounts(s):
     """→ [(原始數值, 顯示單位, 基本單位, 維度, 正規化數值)]；支援 ‰↔%、工作天↔日曆天、日↔月↔年換算。"""
     s = _strip_dates(_arabic(s))
     out = []
     for num, qual, u in AMOUNT_RE.findall(s):
-        val = float(num)
-        if u == "‰":
-            out.append((val, "‰", u, "ratio", val / 10.0))
-        elif u == "%":
-            out.append((val, "%", u, "ratio", val))
-        elif u == "倍":
-            out.append((val, "倍", u, "mult", val))
-        elif u == "次":
-            out.append((val, "次", u, "count", val))
-        elif u == "小時":
-            out.append((val, "小時", u, "time", val / 24.0))
-        elif u in ("日", "天"):
-            if "工作" in qual:
-                out.append((val, "工作" + u, u, "time", val * 1.4))
-            else:
-                out.append((val, ("日曆" if "日曆" in qual else "") + u, u, "time", val))
-        elif u in ("週", "周"):
-            out.append((val, u, "日", "time", val * 7.0))
-        elif u == "季":
-            out.append((val, "季", "月", "time", val * 365.0 / 4))
-        elif u == "月":
-            out.append((val, "月", u, "time", val * 365.0 / 12))
-        elif u == "年":
-            out.append((val, "年", u, "time", val * 365.0))
-        elif u == "元":
-            out.append((val, "元", u, "money", val))
+        item = _amount_item(num, qual, u)
+        if item is not None:
+            out.append(item)
     return out
+
+
+def _amounts_with_spans(s):
+    """與 _amounts 相同，但保留在正規化後字串中的起訖位置，供單邊條款判斷是否為上限。"""
+    normed = _strip_dates(_arabic(s))
+    out = []
+    for m in AMOUNT_RE.finditer(normed):
+        item = _amount_item(m.group(1), m.group(2), m.group(3))
+        if item is not None:
+            out.append((item, m.start(), m.end()))
+    return normed, out
 
 
 def _same_amount(x, y):
@@ -1221,7 +1406,7 @@ def _changed_amount_pairs(a, b):
     ta = [m[0] for m in TOKEN_RE.finditer(_strip_dates(_arabic(a)))]
     tb = [m[0] for m in TOKEN_RE.finditer(_strip_dates(_arabic(b)))]
     pairs = []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_opcodes():
+    for op, i1, i2, j1, j2 in _myers_opcodes(ta, tb):
         if op == "replace":
             # 向外擴展詞元以保留緊鄰數字的複合單位（例如 15 個工作天）
             sa = "".join(ta[max(0, i1 - 1):min(len(ta), i2 + 4)])
@@ -1234,8 +1419,13 @@ def _unit_match(n, units):
     return n[2][-1] in units or n[1][-1] in units
 
 
+def _is_cap_context(text, start, end):
+    """這個數字本身是上限（「上限為 X」「以 X 為上限／為限」）才算；同句的罰率與「無上限」不算。"""
+    return bool(CAP_LEFT_RE.search(text[:start]) or CAP_RIGHT_RE.match(text[end:]))
+
+
 def _numeric_judge(a, b, rules):
-    """數字規則：兩邊都有時逐項比較；只有一邊時（新增／刪除條款）也要標方向。"""
+    """數字規則：兩邊都有時逐項比較；只有一邊時（新增／刪除條款）僅標純負擔類數值，避開上限與無基準期限。"""
     out = []
     if not a and not b:
         return out
@@ -1255,16 +1445,20 @@ def _numeric_judge(a, b, rules):
 
     if not a or not b:
         present = b or a
-        nums = _amounts(present)
+        normed, span_nums = _amounts_with_spans(present)
         for units, pat, effect, tip in rules[1]:
-            if not pat.search(present):
+            if effect != "不利" or not pat.search(present):
                 continue
-            for n in pick(nums, units):
+            # 付款／驗收等機關期限沒有基準線，單邊新增或刪除無法判快慢；只判罰扣／保證金／保固負擔
+            if not (set(units) & set("‰%倍元") or "保固" in pat.pattern):
+                continue
+            for n, start, end in span_nums:
+                if not _unit_match(n, units) or _is_cap_context(normed, start, end):
+                    continue
                 if b:
                     out.append([effect, f"新增「{_amount_text(n[0])}{n[1]}」：{tip}"])
                 else:
-                    out.append([OPPOSITE[effect],
-                                f"刪除「{_amount_text(n[0])}{n[1]}」：" + (tip if effect == "注意" else f"與「{tip}」相反")])
+                    out.append([OPPOSITE[effect], f"刪除「{_amount_text(n[0])}{n[1]}」：與「{tip}」相反"])
         return out
 
     amt_a = amt_b = span_pairs = None
@@ -1308,15 +1502,17 @@ def judge(a, b, disputes=None):
 
 
 def _note_defaults(tpl):
-    """填寫說明裡的預設值（未載明者…），每個說明取最後一個數字。"""
+    """填寫說明裡的預設值（未載明者…）→ [(預設金額, 說明前方的本文空格數)]，每個說明取最後一個數字。"""
     out = []
-    for note in NOTE_RE.findall(tpl):
+    for m in NOTE_RE.finditer(tpl):
+        note = m.group(0)
         if "未載明" not in note and "未填" not in note:
             continue
         # 「為履約期限最後一日」不是數字預設值
         amts = _amounts(re.sub(r"最後\s*[一1]\s*日", " ", note))
         if amts:
-            out.append(amts[-1])
+            before = NOTE_RE.sub("", tpl[:m.start()]).count(B)
+            out.append((amts[-1], before))
     return out
 
 
@@ -1325,8 +1521,8 @@ def _fill_units(tpl):
     segs = tpl.replace("■", "□").split(B)
     units = []
     for i in range(len(segs) - 1):
-        m = re.match(r"\s*(個?(?:工作|日曆)?)(‰|%|倍|次|小時|週|周|季|日|天|月|年|元)?", segs[i + 1])
-        units.append((m.group(1) + (m.group(2) or "")) if m else "")
+        m = re.match(r"\s*(個?(?:工作|日曆)?(?:‰|%|倍|次|小時|週|周|季|日|天|月|年|元))", segs[i + 1])
+        units.append(m.group(1) if m else "")
     return units
 
 
@@ -1347,50 +1543,51 @@ def _date_blanks(tpl):
 def judge_fills(tpl, con, disputes=None):
     """填空值對照填寫說明裡的預設值（例如 5‰ vs 未載明者 1‰）。"""
     rules = disputes or _get_disputes()
-    fills = _fill_raw(tpl, con)
-    if not fills:
-        return []
     defaults = _note_defaults(tpl)
     if not defaults:
         return []
-    units = _fill_units(tpl)
-    dates = _date_blanks(tpl)
+    tpl_clean = NOTE_RE.sub("", tpl)
+    con_clean = NOTE_RE.sub("", con)
+    fills = _fill(tpl_clean, con_clean)
+    if not fills:
+        return []
+    units = _fill_units(tpl_clean)
+    dates = _date_blanks(tpl_clean)
     if len(fills) != len(units):
         return []
-    assigned, used = {}, set()
+    fill_amts = {}
     for i, fill in enumerate(fills):
         if not fill or i in dates:
             continue
         amt = _amounts(fill + units[i])
-        if len(amt) != 1:
-            continue
-        f_amt = amt[0]
-        cand = None
-        for d_i, d in enumerate(defaults):
-            if d_i in used or d[3] != f_amt[3]:
-                continue
-            cand = d_i
-            break
-        if cand is None and len(defaults) == 1 and defaults[0][3] == f_amt[3]:
-            cand = 0
-        if cand is None:
-            continue
-        assigned[i] = defaults[cand]
-        if len(defaults) > 1:
-            used.add(cand)
+        if len(amt) == 1:
+            fill_amts[i] = amt[0]
+    assigned = {}
+    for d, before in defaults:
+        # 每個預設值至多配對一個空格，優先綁定說明前面最近且同維度的空格
+        cand = next((i for i in range(min(before, len(fills)) - 1, -1, -1)
+                     if i in fill_amts and i not in assigned and fill_amts[i][3] == d[3]), None)
+        if cand is None and before == 0:
+            cand = next((i for i in range(len(fills))
+                         if i in fill_amts and i not in assigned and fill_amts[i][3] == d[3]), None)
+        if cand is not None:
+            assigned[cand] = d
     if not assigned:
         return []
-    segs = NOTE_RE.sub("", tpl).replace("■", "□").split(B)
-    repl = []
-    for i in range(len(segs) - 1):
-        f = fills[i] if i < len(fills) else ""
+    segs = tpl_clean.replace("■", "□").split(B)
+    parts = [segs[0]]
+    for i, f in enumerate(fills):
+        tail = segs[i + 1]
         if i in assigned:
             d = assigned[i]
-            repl.append(f"{_amount_text(d[0])}{d[1]}")
+            parts.append(f"{_amount_text(d[0])}{d[1]}")
+            if units[i]:
+                tail = re.sub(r"^\s*" + re.escape(units[i]), "", tail, count=1)
         else:
-            repl.append(f)
-    a_syn = segs[0] + "".join(repl[i] + segs[i + 1] for i in range(len(repl)))
-    b_syn = NOTE_RE.sub("", con).replace(B, "")
+            parts.append(f)
+        parts.append(tail)
+    a_syn = "".join(parts)
+    b_syn = con_clean.replace(B, "")
     out = []
     for x in _numeric_judge(a_syn, b_syn, rules):
         if x not in out:
@@ -1460,7 +1657,7 @@ def best_template(con, templates):
 def report(a, b, cases=None, agency=None, disputes=None):
     cases_list = _get_cases() if cases is None else cases
     agency_list = _get_agency() if agency is None else agency
-    rows = compare(a, b)
+    rows, sec_pair = _compare_detail(a, b)
     matched = sum(1.0 if r["status"] in ("相同", "填空", "移動") else 0.5 if r["status"] == "修改" else 0.0 for r in rows)
     score = matched / (max(len(a), len(b)) or 1)
     for r in rows:
@@ -1476,7 +1673,7 @@ def report(a, b, cases=None, agency=None, disputes=None):
                 seen = {tuple(x) for x in jd}
                 jd += [x for x in judge_fills(pa["m"], pb["m"], disputes=disputes) if tuple(x) not in seen]
             r["judge"] = jd
-    return {"score": score, "rows": rows, "sections": sections(a, b), "risks": risks(a, b, rows),
-            "structure": structure(a, b),
+    return {"score": score, "rows": rows, "sections": sections(a, b, sec_pair=sec_pair), "risks": risks(a, b, rows),
+            "structure": structure(a, b, sec_pair=sec_pair),
             "cases": [{k: c[k] for k in ("reason", "tip", "refs", "checks")} for c in cases_list],
             "agency": [{k: c[k] for k in ("unit", "title", "look", "prep", "refs")} | {"clause": bool(c["pat"])} for c in agency_list]}

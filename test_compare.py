@@ -479,4 +479,109 @@ with zipfile.ZipFile(fn, "w") as z:
     z.writestr("word/endnotes.xml", f'<w:endnotes {NS}><w:endnote w:id="1">{P(R("尾註條文"))}</w:endnote></w:endnotes>')
 assert docx_text(fn.getvalue()).split("\n") == ["本文", "【註腳】", "註腳條文", "【尾註】", "尾註條文"]
 
+# 單邊新增／刪除：上限條款與無基準期限不應反判或自相矛盾；純負擔數值仍應標示
+assert [x[0] for x in judge("", "逾期違約金之總額，以契約價金總額之20%為上限。")] == ["有利"]
+assert [x[0] for x in judge("逾期違約金之總額，以契約價金總額之20%為上限。", "")] == ["不利"]
+assert judge("", "機關應於15日內付款。") == [] and judge("機關應於15日內付款。", "") == []
+assert judge("", "應於2小時內通報機關。") == []
+assert [x[0] for x in judge("", "複驗以1次為限。")] == ["不利"]
+assert any(x[0] == "不利" and "3年" in x[1] for x in judge("", "保固期間為3年。"))
+
+# 罰則與上限同句：只略過上限的數字，罰率仍要標；「無上限」不是上限
+for t in ("逾期違約金每日5‰，上限20%。", "逾期違約金按日依契約價金總額千分之五計罰，上限為20%。", "逾期違約金每日5‰，總額以20%為上限。",
+          "逾期違約金每日5‰且以20%為上限。", "逾期違約金以20%為上限，每日按5‰計罰。", "逾期違約金上限為20%且每日5‰。"):
+    for x, y, eff, verb in (("", t, "不利", "新增"), (t, "", "有利", "刪除")):
+        nums = [n for n in judge(x, y) if n[1].startswith(verb)]
+        assert len(nums) == 1 and nums[0][0] == eff and "5‰" in nums[0][1], (t, nums)
+assert any("5,000元" in x[1] for x in judge("", "逾期未改善每次罰款5,000元，累計無上限。"))
+assert any("5‰" in x[1] for x in judge("", "違約金無上限每日5‰。"))
+
+# judge_fills：說明內有空格、單一預設值不重複套到別的空格、不同單位預設值
+t_note_b = parse("第一條 罰則\n(一)(其他____；未載明者，為1‰)逾期違約金，每日____‰計算。\n")[1]
+c_note_keep = parse("第一條 罰則\n(一)(其他無；未載明者，為1‰)逾期違約金，每日5‰計算。\n")[1]
+c_note_del = parse("第一條 罰則\n(一)逾期違約金，每日5‰計算。\n")[1]
+assert judge_fills(t_note_b["m"], c_note_keep["m"]) == [["不利", "1‰ → 5‰：比率或上限提高"]]
+assert judge_fills(t_note_b["m"], c_note_del["m"]) == [["不利", "1‰ → 5‰：比率或上限提高"]]
+t_multi = parse("第一條 罰則\n(一)每人每日懲罰性違約金新臺幣____元(未載明者以新臺幣5,000元計)；其他：____(由機關載明)。\n")[1]
+c_multi = parse("第一條 罰則\n(一)每人每日懲罰性違約金新臺幣5,000元(未載明者以新臺幣5,000元計)；其他：每件20,000元(由機關載明)。\n")[1]
+assert judge_fills(t_multi["m"], c_multi["m"]) == []
+t_ratio2 = parse("第一條 罰則\n(一)逾期違約金每日____‰(未載明者，為1‰)，上限____%。\n")[1]
+c_ratio2 = parse("第一條 罰則\n(一)逾期違約金每日5‰(未載明者，為1‰)，上限20%。\n")[1]
+assert judge_fills(t_ratio2["m"], c_ratio2["m"]) == [["不利", "1‰ → 5‰：比率或上限提高"]]
+
+# 序數不是次數或期限長度
+assert judge("廠商於第一次複驗不合格者。", "廠商於第二次複驗不合格者。") == []
+assert judge("保固期第一年應免費維護。", "保固期第二年應免費維護。") == []
+assert judge("廠商於第1次複驗不合格者。", "廠商於第2次複驗不合格者。") == []
+
+for x, y in (("第12次", "第13次"), ("第十二次", "第十三次"), ("第二十次", "第三十次"), ("第九次", "第十次"), ("第十次", "第十一次")):
+    assert judge(f"廠商於{x}複驗不合格者。", f"廠商於{y}複驗不合格者。") == [], (x, y)
+assert judge("複驗以十二次為限。", "複驗以十三次為限。") and judge("複驗以12次為限。", "複驗以13次為限。")
+
+# 失效引用：支援 1.1／之X 條號，且附件不冒充本文條號
+s_11_bad = parse("1.1 付款\n機關應付款。\n1.2 保密\n廠商應依本契約第1.9條辦理。\n1.3 爭議\n法院。\n")
+assert [x["ref"] for x in structure(s_11_bad, s_11_bad)["broken_refs"]] == ["本契約第1.9條"]
+s_sub = parse("第一條 付款\n依本契約第1條之1與本契約第1條之2辦理。\n第一條之一 補充\n內容。\n")
+assert [x["ref"] for x in structure(s_sub, s_sub)["broken_refs"]] == ["本契約第1條之2"]
+# 「第5條之一般規定」「之二項事由」的「之一」「之二」不是條號
+s_word = parse("第一條 付款\n依本契約第1條之一般規定、本契約第一條之二項事由、本契約第1條之十二款及本契約第9條之一般規定辦理。\n")
+assert [x["ref"] for x in structure(s_word, s_word)["broken_refs"]] == ["本契約第9條"]
+s_att = parse("第一條 付款\n依本契約第16條辦理。\n第二條 保密\n保密。\n第16條附件\n清單。\n")
+assert [x["ref"] for x in structure(s_att, s_att)["broken_refs"]] == ["本契約第16條"]
+
+# 萬分之大數不應出現科學記號
+from compare import _arabic as _ar
+assert "e+" not in _ar("逾期違約金萬分之10000000")
+
+# docx_text：異常 w:sym 不應崩潰；startOverride 不互相覆寫共用 abstractNumId 的計數
+sym_doc = io.BytesIO()
+with zipfile.ZipFile(sym_doc, "w") as z:
+    z.writestr("word/document.xml", f'<w:document {NS}><w:body><w:p><w:r><w:sym w:char="FFFFFF"/><w:t>正常</w:t></w:r></w:p></w:body></w:document>')
+assert docx_text(sym_doc.getvalue()) == "正常"
+
+num_iso = io.BytesIO()
+P_num = lambda x, nid: f'<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{nid}"/></w:numPr></w:pPr>{R(x)}</w:p>'
+with zipfile.ZipFile(num_iso, "w") as z:
+    z.writestr("word/document.xml", f"<w:document {NS}><w:body>"
+               + P_num("A1", 1) + P_num("B1", 2) + P_num("A2", 1) + P_num("B2", 2) + "</w:body></w:document>")
+    z.writestr("word/numbering.xml", f'<w:numbering {NS}><w:abstractNum w:abstractNumId="0">'
+               + lv(0, "decimal", "%1.") + "</w:abstractNum>"
+               '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
+               '<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>'
+               "</w:numbering>")
+assert docx_text(num_iso.getvalue()).split("\n") == ["1. A1", "1. B1", "2. A2", "2. B2"]
+
+# ── 借鏡 diffpdf-web：破折號正規化、Myers 差異演算法、對角線帶狀 DP ──
+# 各種 Unicode 破折號與不可見軟連字號不應造成假差異
+h_a = parse("第一條 期限\n(一)廠商應於20-22日內完成編號A-1合約交付作業。\n")
+h_b = parse("第一條 期限\n(一)廠商應於20–22日內完成編號A—1合\u00ad約交付作業。\n")
+assert all(r["status"] == "相同" for r in compare(h_a, h_b)) and "\u00ad" not in h_b[1]["text"]
+
+# Myers 最短編輯距離不變量（覆蓋空序列、前後綴、插刪替換與 max_d 回退）
+from compare import _myers_opcodes
+for seq_a, seq_b in (([], []), ([], ["a"]), (["a"], []), (["a", "b"], ["a", "b"]),
+                     (["X", "Y"], ["Z", "X", "W"]), (list("ABCABBA"), list("CBABAC")),
+                     (["甲", "乙", "丙", "丁"], ["甲", "戊", "丙", "己", "丁"])):
+    ops = _myers_opcodes(seq_a, seq_b)
+    rec_a, rec_b = [], []
+    for op, i1, i2, j1, j2 in ops:
+        if op == "equal":
+            assert seq_a[i1:i2] == seq_b[j1:j2], (seq_a, seq_b, ops)
+        rec_a += seq_a[i1:i2]
+        rec_b += seq_b[j1:j2]
+    assert rec_a == seq_a and rec_b == seq_b, (seq_a, seq_b, ops)
+assert _myers_opcodes(list("ABCDEFGH"), list("12345678"), max_d=4) == [("replace", 0, 8, 0, 8)]
+
+# 對角線帶狀 DP：超長未對齊區間（170×185 > 25000 格）開頭插入 14 段且跨原中點拆段，仍全數正確對齊
+long_a = ["第一條 條文"] + [f"({i})第{i}項採購履約交付項目規格說明與驗收標準條款，原訂期間為10日內完成。" for i in range(1, 171)]
+long_b = (["第一條 條文"]
+          + [f"(新{k})機關另行增訂之補充專案管理規定第{k}項。" for k in range(1, 15)]
+          + [f"({i})第{i}項採購履約交付項目規格說明與驗收標準條款，原訂期間為15日內完成。" for i in range(1, 85)]
+          + ["(85)第85項採購履約交付項目規格說明與驗收標準條款，", "原訂期間為10日內完成。"]
+          + [f"({i})第{i}項採購履約交付項目規格說明與驗收標準條款，原訂期間為15日內完成。" for i in range(86, 171)])
+long_rows = compare(parse("\n".join(long_a)), parse("\n".join(long_b)))
+assert sum(r["status"] == "修改" for r in long_rows) == 169, collections.Counter(r["status"] for r in long_rows)
+assert any(r["status"] == "相同" and len(r["bj"]) == 2 and "拆段" in r["notes"][0] for r in long_rows)
+assert sum(r["status"] == "新增" for r in long_rows) == 14
+
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

@@ -55,6 +55,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert code == 403, (code, res)
             code, res = request(port, "POST", "/api/remove?name=x.docx", b"", {"X-Upload": "1"})
             assert code == 200 and not (app.ROOT / "contracts" / "x.docx").exists(), (code, res)
+            # 移除只是移到 contracts/removed/，內容不變、不出現在清單；同名再移除一次也不互相覆蓋
+            removed = app.ROOT / "contracts" / "removed"
+            assert (removed / "x.docx").exists() and res["moved"] == "contracts/removed/x.docx", res
+            first = (removed / "x.docx").read_bytes()
+            (app.ROOT / "contracts" / "x.docx").write_bytes(b"second")
+            code, res = request(port, "POST", "/api/remove?name=x.docx", b"", {"X-Upload": "1"})
+            assert code == 200 and (app.ROOT / res["moved"]).read_bytes() == b"second", (code, res)
+            assert (removed / "x.docx").read_bytes() == first and len(list(removed.iterdir())) == 2
+            assert request(port, "GET", "/api/docs")[1]["contracts"] == []
             # 路徑穿越會被縮成檔名，不會寫到 contracts/ 以外
             code, res = request(port, "POST", "/api/upload?name=../evil.docx", docx("第一條 付款\n廠商應於30日內付款。"),
                                 {"Content-Type": "application/octet-stream", "X-Upload": "1"})
@@ -62,8 +71,17 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not (app.ROOT / "evil.docx").exists()
             code, res = request(port, "POST", "/api/upload?name=evil.txt", docx("x"), {"X-Upload": "1"})
             assert code == 400, (code, res)
+            # 移除合約時應一併清掉 cache/contracts/ 轉檔快取
+            cached = app.ROOT / "cache" / "contracts" / "evil.docx.docx"
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(b"cached")
             code, res = request(port, "POST", "/api/remove?name=evil.docx", b"", {"X-Upload": "1"})
-            assert code == 200
+            assert code == 200 and not cached.exists(), (code, res, cached.exists())
+            # 非預期內部例外應回 500，不偽裝成 400
+            import contextlib
+            with contextlib.redirect_stderr(io.StringIO()):
+                code, res = request(port, "GET", "/")  # tmp 裡沒有 index.html
+            assert code == 500, (code, res)
             # DNS rebinding 防護：錯誤的 Host 不可讀
             code, res = request(port, "GET", "/api/docs", headers={"Host": "evil.example"})
             assert code == 403, (code, res)
