@@ -28,6 +28,7 @@ const init = () => ready || (ready = (async () => {
   const [py, a, b, d, c, e, zip] = await Promise.all([loadPyodide(),
     get('docx_text.py').then(r => r.text()), get('compare.py').then(r => r.text()), get('disputes.txt').then(r => r.text()), get('cases.txt').then(r => r.text()), get('agency.txt').then(r => r.text()), get('templates.zip').then(r => r.arrayBuffer())]);
   py.FS.writeFile('docx_text.py', a); py.FS.writeFile('compare.py', b); py.FS.writeFile('disputes.txt', d); py.FS.writeFile('cases.txt', c); py.FS.writeFile('agency.txt', e);
+  py.FS.writeFile('pdf_text.py', 'def pdf_text(p): raise ValueError("PDF 由瀏覽器直接讀取")\n');
   py.FS.writeFile('templates.zip', new Uint8Array(zip));
   py.runPython(`
 import json, sys, zipfile
@@ -63,16 +64,27 @@ def call(path, q):
         raise ValueError("不支援的請求")
     return json.dumps(out, ensure_ascii=False)
 
-def add(name, data):
+def check_name(name):
     if not name or "/" in name or "\\\\" in name or name.startswith((".", "~")):
         raise ValueError("檔名無效")
-    if not name.lower().endswith(".docx"):
-        raise ValueError("網頁版只支援 .docx；.doc、.odt 請先用 Word 另存成 .docx")
+    low = name.lower()
+    if not low.endswith((".docx", ".pdf")):
+        raise ValueError("網頁版只支援 .docx 與文字型 .pdf；.doc、.odt 請先另存成 .docx 或 .pdf")
     if "contracts/" + name in texts:
         raise ValueError(f"已有同名合約「{name}」，請改檔名再加入")
+    return ".pdf" if low.endswith(".pdf") else ".docx"
+
+def add(name, data):
+    check_name(name)
     text = docx_text(bytes(data))
     if not parse(text):
         raise ValueError("讀不到文字（可能是掃描圖片）")
+    return text
+
+def add_text(name, text):
+    check_name(name)
+    if not parse(text):
+        raise ValueError("讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）")
     return text
 
 def put(name, text):
@@ -82,7 +94,7 @@ def drop(name):
     texts.pop("contracts/" + name, None)
 `);
   // 快取 PyProxy，避免每次呼叫 py.globals.get() 洩漏記憶體
-  const fns = Object.fromEntries(['call', 'add', 'put', 'drop'].map(n => [n, py.globals.get(n)]));
+  const fns = Object.fromEntries(['call', 'check_name', 'add', 'add_text', 'put', 'drop'].map(n => [n, py.globals.get(n)]));
   const keys = await store('readonly', s => s.getAllKeys()), vals = await store('readonly', s => s.getAll());
   keys.forEach((k, i) => fns.put(k, vals[i]));
   return fns;
@@ -94,7 +106,16 @@ onmessage = async ({ data: { id, path, q, file } }) => {
     let out;
     if (path == '/api/upload') {
       if (!file || !file.size || file.size > MAX_UPLOAD) throw Error('檔案是空的或超過 50MB');
-      const text = fns.add(q.name, new Uint8Array(await file.arrayBuffer()));
+      const ext = fns.check_name(q.name);
+      const buf = await file.arrayBuffer();
+      let text;
+      if (ext == '.pdf') {
+        const { extractPdfText } = await import('./pdf_text.js');
+        const extracted = await extractPdfText(buf);
+        text = fns.add_text(q.name, extracted.text);
+      } else {
+        text = fns.add(q.name, new Uint8Array(buf));
+      }
       await store('readwrite', s => s.put(text, q.name)); fns.put(q.name, text); out = { name: q.name };
     } else if (path == '/api/remove') {
       await store('readwrite', s => s.delete(q.name)); fns.drop(q.name); out = {};

@@ -82,6 +82,20 @@ with tempfile.TemporaryDirectory() as tmp:
             with contextlib.redirect_stderr(io.StringIO()):
                 code, res = request(port, "GET", "/")  # tmp 裡沒有 index.html
             assert code == 500, (code, res)
+            # .pdf 壞檔應回 400；文字型 .pdf 可與 .docx 範本直接跨格式比對
+            code, res = request(port, "POST", "/api/upload?name=bad.pdf", b"not a pdf", {"X-Upload": "1"})
+            assert code == 400 and not (app.ROOT / "contracts" / "bad.pdf").exists(), (code, res)
+            import compare as _cmp
+            old_pdf_text = _cmp.pdf_text
+            try:
+                _cmp.pdf_text = lambda p: "第一條 付款\n廠商應於60日內付款。" if b"%PDF-" in Path(p).read_bytes() else (_ for _ in ()).throw(ValueError("bad"))
+                code, res = request(port, "POST", "/api/upload?name=c.pdf", b"%PDF-1.4\n%%EOF",
+                                    {"Content-Type": "application/pdf", "X-Upload": "1"})
+                assert code == 200 and res["name"] == "c.pdf", (code, res)
+                code, rep = request(port, "GET", "/api/compare?a=templates/%E6%B8%AC%E8%A9%A6%E7%AF%84%E6%9C%AC.docx&b=contracts/c.pdf")
+                assert code == 200 and any(r["status"] == "修改" and "30" in r["a"] and "60" in r["b"] for r in rep["rows"]), (code, rep)
+            finally:
+                _cmp.pdf_text = old_pdf_text
             # DNS rebinding 防護：錯誤的 Host 不可讀
             code, res = request(port, "GET", "/api/docs", headers={"Host": "evil.example"})
             assert code == 403, (code, res)

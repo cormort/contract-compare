@@ -584,4 +584,39 @@ assert sum(r["status"] == "修改" for r in long_rows) == 169, collections.Count
 assert any(r["status"] == "相同" and len(r["bj"]) == 2 and "拆段" in r["notes"][0] for r in long_rows)
 assert sum(r["status"] == "新增" for r in long_rows) == 14
 
+# 文字型 PDF 清理（頁首頁尾、頁碼、跨頁斷行合併）與 DOCX vs PDF 跨格式比對
+import tempfile as _tf
+from pathlib import Path as _Path
+from pdf_text import clean_pdf_pages, pdf_text
+
+pdf_pages = [
+    "勞務採購契約範本（114.12.31）\n第一條 付款\n(一)機關於接到廠商提出請款單據後十五工作天內給付契\n約價金，但有爭議者不在此限。\n(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提\n第 1 頁，共 3 頁",
+    "勞務採購契約範本（114.12.31）\n出者應自行補正。\n第二條 保密\n(一)廠商對機密資料應予保密。\n第 2 頁，共 3 頁",
+    "勞務採購契約範本（114.12.31）\n第三條 爭議\n(一)以臺灣臺北地方法院為管轄法院。\n第 3 頁，共 3 頁",
+]
+cleaned_pdf = clean_pdf_pages(pdf_pages)
+docx_src = (
+    "第一條 付款\n"
+    "(一)機關於接到廠商提出請款單據後十五工作天內給付契約價金，但有爭議者不在此限。\n"
+    "(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提出者應自行補正。\n"
+    "第二條 保密\n"
+    "(一)廠商對機密資料應予保密。\n"
+    "第三條 爭議\n"
+    "(一)以臺灣臺北地方法院為管轄法院。\n"
+)
+assert all(r["status"] == "相同" for r in compare(parse(docx_src), parse(cleaned_pdf))), compare(parse(docx_src), parse(cleaned_pdf))
+try:
+    clean_pdf_pages(["", "   \n"])
+    raise SystemExit("全空白掃描 PDF 沒有被擋下")
+except ValueError as e:
+    assert "掃描圖片" in str(e)
+with _tf.TemporaryDirectory() as _d:
+    bad_pdf = _Path(_d) / "bad.pdf"
+    bad_pdf.write_bytes(b"not a pdf")
+    try:
+        pdf_text(bad_pdf)
+        raise SystemExit("壞掉的 PDF 沒有被擋下")
+    except ValueError:
+        pass
+
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

@@ -1,0 +1,254 @@
+// 網頁版文字型 PDF 抽文字（只在使用者加入 .pdf 時才動態載入 pdf.js；不影響 .docx 載入速度）。
+// 預設優先載入本地 vendor/pdfjs/，不存在才從 jsDelivr 載入固定版本（見 README）。
+const PDFJS_VER = '4.10.38';
+const PDFJS_CDN = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}`;
+const SCALE = 1.5;
+
+const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
+const CJK_START_RE = new RegExp(`^[${CJK}]`, 'u');
+const CJK_END_RE = new RegExp(`[${CJK}]$`, 'u');
+
+// 條號、項次、附件、核取方塊開頭：換行後不可誤併入前一段
+const LABEL_START_RE = new RegExp(
+  '^\\s*(?:[□■☐▢◻✓✔☑☒]\\s*)?(?:'
+  + '第\\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\\d]+\\s*條|'
+  + '[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾]+[、.]|'
+  + '[（(][零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\\d]+[）)]|'
+  + '\\d+(?:\\.\\d+)+\\.?\\s|'
+  + '\\d{1,2}[.、](?!\\d)|'
+  + '【\\d+】|'
+  + '(?:附件|附錄|附表))'
+);
+
+// 台灣公文／政府契約常見獨立頁碼行
+const PAGE_NUM_RE = /^(?:第\s*\d+\s*頁(?:\s*[,，/／]\s*共\s*\d+\s*頁)?|共\s*\d+\s*頁\s*[,，/／]?\s*第\s*\d+\s*頁|[-–—－]\s*\d+\s*[-–—－]|\d+\s*[/／]\s*\d+|page\s+\d+(?:\s+of\s+\d+)?|p\.?\s*\d+)$/i;
+const PURE_NUM_RE = /^\d{1,4}$/;
+const END_PUNCT_RE = /[。：:;；！？!?]$/;
+
+/** CJK 友善串接：中文字相鄰不插空白，英文／數字詞間補一個空白。 */
+export function joinText(a, b) {
+  if (!a) return b || '';
+  if (!b) return a;
+  if (/\s$/.test(a) || /^\s/.test(b) || CJK_END_RE.test(a) || CJK_START_RE.test(b)) {
+    return a + b;
+  }
+  return a + ' ' + b;
+}
+
+/** 判斷單行是否為獨立頁碼（純數字僅在頁面上下緣 12% 才視為頁碼）。 */
+export function isPageNumberLine(text, yRatio = 0.5) {
+  const t = String(text ?? '').trim();
+  if (!t) return true;
+  if (PAGE_NUM_RE.test(t)) return true;
+  if ((yRatio <= 0.12 || yRatio >= 0.88) && PURE_NUM_RE.test(t)) return true;
+  return false;
+}
+
+function headerFooterKey(text) {
+  return String(text ?? '').normalize('NFKC').replace(/[\s\d零一二三四五六七八九十百]+/g, '').trim();
+}
+
+/**
+ * 將單頁具視覺座標的文字項目（x, y 向下遞增, w, h, str）聚合成由上而下的視覺行。
+ * 預設略過極端上下頁緣（各 4%），保留其餘行供跨頁重複頁首／頁尾偵測處理。
+ */
+export function itemsToPageLines(rawItems, pageWidth, pageHeight) {
+  const mt = pageHeight * 0.04;
+  const mb = pageHeight * 0.04;
+  const items = rawItems
+    .filter(it => it.str && it.str.trim())
+    .filter(it => {
+      const cy = it.y - (it.h || 12) / 2;
+      return cy >= mt && cy <= pageHeight - mb;
+    });
+  if (!items.length) return [];
+
+  items.sort((a, b) => (Math.abs(a.y - b.y) > Math.min(a.h, b.h) / 2 ? a.y - b.y : a.x - b.x));
+  const lines = [];
+  for (const it of items) {
+    const prev = lines.at(-1);
+    if (prev && Math.abs(prev.y - it.y) <= Math.min(prev.h, it.h) / 2) {
+      prev.text = joinText(prev.text, it.str.trim());
+      prev.right = Math.max(prev.right, it.x + it.w);
+      prev.left = Math.min(prev.left, it.x);
+    } else {
+      lines.push({
+        text: it.str.trim(),
+        y: it.y,
+        h: it.h || 12,
+        left: it.x,
+        right: it.x + it.w,
+        yRatio: pageHeight > 0 ? it.y / pageHeight : 0.5,
+      });
+    }
+  }
+  return lines;
+}
+
+/**
+ * 從多頁視覺行組出契約純文字：
+ * 1. 偵測並移除 ≥3 頁重複出現的頂部頁首／底部頁尾與獨立頁碼行；
+ * 2. 依右緣寬度與行距合併頁內與跨頁自動換行（不跨越條號／項次開頭）；
+ * 3. 回報有文字頁數與空白（疑似掃描）頁數。
+ */
+export function pagesLinesToText(pagesLines) {
+  const totalPages = pagesLines.length;
+  const textPages = pagesLines.filter(ls => ls.length > 0).length;
+  const emptyPages = totalPages - textPages;
+  if (!textPages) {
+    throw new Error('讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）');
+  }
+
+  // 跨頁重複頁首／頁尾偵測（多頁契約每頁頂部常有範本名稱、底部常有頁碼或機關名稱）
+  const topCounts = new Map();
+  const botCounts = new Map();
+  if (textPages >= 3) {
+    for (const ls of pagesLines) {
+      if (!ls.length) continue;
+      if (ls[0].yRatio <= 0.14) {
+        const k = headerFooterKey(ls[0].text);
+        if (k) topCounts.set(k, (topCounts.get(k) || 0) + 1);
+      }
+      const last = ls.at(-1);
+      if (last.yRatio >= 0.86) {
+        const k = headerFooterKey(last.text);
+        if (k) botCounts.set(k, (botCounts.get(k) || 0) + 1);
+      }
+    }
+  }
+  const repMin = Math.max(3, Math.ceil(textPages * 0.5));
+  const repTop = new Set([...topCounts.entries()].filter(([, c]) => c >= repMin).map(([k]) => k));
+  const repBot = new Set([...botCounts.entries()].filter(([, c]) => c >= repMin).map(([k]) => k));
+
+  const cleanedPages = pagesLines.map(ls => {
+    if (!ls.length) return [];
+    let out = ls.slice();
+    if (out.length && out[0].yRatio <= 0.14 && repTop.has(headerFooterKey(out[0].text))) {
+      out.shift();
+    }
+    if (out.length && out.at(-1).yRatio >= 0.86 && repBot.has(headerFooterKey(out.at(-1).text))) {
+      out.pop();
+    }
+    return out.filter(l => !isPageNumberLine(l.text, l.yRatio));
+  });
+
+  const paras = [];
+  let prevPageEndedOpen = false;
+
+  for (const lines of cleanedPages) {
+    if (!lines.length) {
+      prevPageEndedOpen = false;
+      continue;
+    }
+    let maxRight = 0;
+    for (const l of lines) if (l.right > maxRight) maxRight = l.right;
+
+    let prev = null;
+    for (let idx = 0; idx < lines.length; idx++) {
+      const l = lines[idx];
+      const startsLabel = LABEL_START_RE.test(l.text);
+      if (idx === 0) {
+        if (prevPageEndedOpen && paras.length && !startsLabel) {
+          paras[paras.length - 1] = joinText(paras.at(-1), l.text);
+        } else {
+          paras.push(l.text);
+        }
+      } else {
+        const nearRight = prev.right >= maxRight - prev.h * 2.2;
+        const smallGap = (l.y - prev.y) < prev.h * 2.4;
+        const prevOpen = !END_PUNCT_RE.test(prev.text);
+        if (!startsLabel && smallGap && nearRight && (prevOpen || prev.right >= maxRight - prev.h * 1.2)) {
+          paras[paras.length - 1] = joinText(paras.at(-1), l.text);
+        } else {
+          paras.push(l.text);
+        }
+      }
+      prev = l;
+    }
+    prevPageEndedOpen = Boolean(prev && prev.right >= maxRight - prev.h * 2.2 && !END_PUNCT_RE.test(prev.text));
+  }
+
+  const text = paras.join('\n').trim();
+  if (!text) {
+    throw new Error('讀不到文字（這份 PDF 可能是掃描圖片，目前只支援文字型 PDF）');
+  }
+  return { text, totalPages, textPages, emptyPages };
+}
+
+let pdfjsPromise;
+async function loadPdfjs() {
+  if (pdfjsPromise) return pdfjsPromise;
+  pdfjsPromise = (async () => {
+    let pdfjs, base;
+    try {
+      [pdfjs, globalThis.pdfjsWorker] = await Promise.all([
+        import('./vendor/pdfjs/pdf.min.mjs'),
+        import('./vendor/pdfjs/pdf.worker.min.mjs'),
+      ]);
+      base = new URL('./vendor/pdfjs/', import.meta.url).href;
+    } catch {
+      [pdfjs, globalThis.pdfjsWorker] = await Promise.all([
+        import(`${PDFJS_CDN}/build/pdf.min.mjs`),
+        import(`${PDFJS_CDN}/build/pdf.worker.min.mjs`),
+      ]);
+      base = `${PDFJS_CDN}/`;
+    }
+    return { pdfjs, cMapUrl: `${base}cmaps/` };
+  })().catch(e => {
+    pdfjsPromise = null;
+    throw new Error('PDF 讀取程式載入失敗，請確認網路可連到 cdn.jsdelivr.net 後重試。');
+  });
+  return pdfjsPromise;
+}
+
+/**
+ * 讀取瀏覽器端文字型 PDF 二進位內容 → `{ text, totalPages, textPages, emptyPages }`。
+ */
+export async function extractPdfText(arrayBuffer) {
+  const { pdfjs, cMapUrl } = await loadPdfjs();
+  let doc;
+  try {
+    const task = pdfjs.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      cMapUrl,
+      cMapPacked: true,
+      useSystemFonts: true,
+      verbosity: 0,
+    });
+    doc = await task.promise;
+  } catch (e) {
+    if (e?.name === 'PasswordException') {
+      throw new Error('這份 PDF 有密碼保護，請先解除密碼後再加入');
+    }
+    throw new Error('檔案損壞、有密碼，或不是真正的 .pdf');
+  }
+
+  try {
+    const pagesLines = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      try {
+        const vp = page.getViewport({ scale: SCALE });
+        const content = await page.getTextContent();
+        const items = content.items
+          .filter(it => it.str && it.str.trim())
+          .map(it => {
+            const tx = pdfjs.Util.transform(vp.transform, it.transform);
+            return {
+              str: it.str,
+              x: tx[4],
+              y: tx[5],
+              h: Math.hypot(tx[2], tx[3]) || 12,
+              w: it.width * SCALE,
+            };
+          });
+        pagesLines.push(itemsToPageLines(items, vp.width, vp.height));
+      } finally {
+        page.cleanup?.();
+      }
+    }
+    return pagesLinesToText(pagesLines);
+  } finally {
+    await doc.destroy().catch(() => {});
+  }
+}

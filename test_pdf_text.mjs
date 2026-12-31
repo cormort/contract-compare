@@ -1,0 +1,88 @@
+// node --test test_pdf_text.mjs — 檢查瀏覽器版文字型 PDF 抽字、頁首頁尾過濾、斷行合併與掃描頁偵測。
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  isPageNumberLine,
+  itemsToPageLines,
+  joinText,
+  pagesLinesToText,
+} from './pdf_text.js';
+
+test('joinText keeps CJK tight and inserts spaces between Latin tokens', () => {
+  assert.equal(joinText('第一條', '履約標的'), '第一條履約標的');
+  assert.equal(joinText('Article', '1'), 'Article 1');
+  assert.equal(joinText('符合', 'ISO'), '符合ISO');
+  assert.equal(joinText('ISO', '27001'), 'ISO 27001');
+});
+
+test('isPageNumberLine detects Taiwan and English page numbers', () => {
+  for (const s of ['第 1 頁，共 15 頁', '第3頁/共10頁', '共 8 頁 第 2 頁', '- 4 -', '— 12 —', '3 / 20', 'Page 2 of 9']) {
+    assert.equal(isPageNumberLine(s, 0.5), true, s);
+  }
+  assert.equal(isPageNumberLine('5', 0.95), true);
+  assert.equal(isPageNumberLine('5', 0.5), false);
+  assert.equal(isPageNumberLine('第一條 付款', 0.1), false);
+});
+
+test('itemsToPageLines sorts visually and filters extreme top/bottom margins', () => {
+  const H = 1000;
+  const W = 700;
+  const items = [
+    { str: '極端頁首', x: 50, y: 20, w: 80, h: 12 },        // cy=14 < 40 (skipped)
+    { str: '履約標的', x: 140, y: 150, w: 80, h: 14 },
+    { str: '第一條', x: 50, y: 151, w: 70, h: 14 },          // same visual line, earlier x
+    { str: '(一)廠商應交付報告。', x: 50, y: 180, w: 200, h: 14 },
+    { str: '極端頁尾', x: 300, y: 990, w: 80, h: 12 },       // cy=984 > 960 (skipped)
+  ];
+  const lines = itemsToPageLines(items, W, H);
+  assert.deepEqual(lines.map(l => l.text), ['第一條履約標的', '(一)廠商應交付報告。']);
+});
+
+test('pagesLinesToText removes repeated running headers/footers and merges wrapped lines without merging new labels', () => {
+  const mk = (text, y, right = 560, yRatio = y / 1000) => ({ text, y, h: 14, left: 50, right, yRatio });
+  const pages = [
+    [
+      mk('勞務採購契約範本（114.12.31）', 80, 320, 0.08),
+      mk('第一條 付款', 150, 180),
+      mk('(一)機關於接到廠商提出請款單據後十五工作天內給付契', 180, 560),
+      mk('約價金，但有爭議者不在此限。', 202, 340),
+      mk('(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提', 240, 560),
+      mk('第 1 頁，共 3 頁', 920, 380, 0.92),
+    ],
+    [
+      mk('勞務採購契約範本（114.12.31）', 80, 320, 0.08),
+      mk('出者應自行補正。', 150, 260),
+      mk('第二條 保密', 200, 180),
+      mk('(一)廠商對機密資料應予保密。', 230, 320),
+      mk('第 2 頁，共 3 頁', 920, 380, 0.92),
+    ],
+    [
+      mk('勞務採購契約範本（114.12.31）', 80, 320, 0.08),
+      mk('第三條 爭議', 150, 180),
+      mk('(一)以臺灣臺北地方法院為管轄法院。', 180, 360),
+      mk('第 3 頁，共 3 頁', 920, 380, 0.92),
+    ],
+  ];
+  const res = pagesLinesToText(pages);
+  assert.equal(res.totalPages, 3);
+  assert.equal(res.textPages, 3);
+  assert.equal(res.emptyPages, 0);
+  assert.deepEqual(res.text.split('\n'), [
+    '第一條 付款',
+    '(一)機關於接到廠商提出請款單據後十五工作天內給付契約價金，但有爭議者不在此限。',
+    '(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提出者應自行補正。',
+    '第二條 保密',
+    '(一)廠商對機密資料應予保密。',
+    '第三條 爭議',
+    '(一)以臺灣臺北地方法院為管轄法院。',
+  ]);
+});
+
+test('pagesLinesToText rejects fully scanned PDFs and tolerates partial scanned pages', () => {
+  assert.throws(() => pagesLinesToText([[], []]), /掃描圖片/);
+  const mk = (text, y) => ({ text, y, h: 14, left: 50, right: 300, yRatio: y / 1000 });
+  const partial = pagesLinesToText([[mk('第一條 付款', 150), mk('廠商應於30日內交付。', 180)], []]);
+  assert.equal(partial.textPages, 1);
+  assert.equal(partial.emptyPages, 1);
+  assert.match(partial.text, /廠商應於30日內交付/);
+});
