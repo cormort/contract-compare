@@ -87,6 +87,11 @@ assert "1121124" in got_ver, got_ver
 con_merged = parse("(112.11.24修正)招標機關及得標廠商訂定本契約\n第一條 履約標的\n履約內容。\n")
 got_merged, *_ = best_template(con_merged, all_tpls)
 assert "1121124" in got_merged, got_merged
+# 版次只在同類別裡挑：財物合約寫了只有勞務才有的版次，仍要選財物範本
+goods = next((ps for n, ps in all_tpls.items() if n.startswith("財物採購_1141230")), None)
+if goods:
+    got_goods, *_ = best_template(parse("(112.11.24修正)\n") + goods, all_tpls)
+    assert got_goods.startswith("財物採購_"), got_goods
 try:
     best_template(con, {})
     raise SystemExit("空範本清單沒有被擋下")
@@ -179,10 +184,19 @@ with zipfile.ZipFile(buf, "w") as z:
 <text:p>甲<text:tab/>乙<text:line-break/>丙</text:p>
 </office:text></office:body></office:document-content>""")
 assert odt_text(buf.getvalue()) == "第一條 履約\n項目一\n項目二\n甲\t乙\n丙", repr(odt_text(buf.getvalue()))
+H = ('<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>%s</office:text></office:body></office:document-content>')
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:  # 標題照順序、相同段落不合併、不讀修訂前的舊文字、註腳放最後
+    z.writestr("content.xml", H % ("<text:tracked-changes><text:p>舊文字</text:p></text:tracked-changes><text:h>第一條 付款</text:h><text:p>甲<text:note text:note-class='footnote'><text:note-body><text:p>註</text:p></text:note-body></text:note>乙</text:p>"
+                                   "<text:h>第二條 保固</text:h><text:p>＿元</text:p><text:p>＿元</text:p>"))
+assert odt_text(buf.getvalue()) == "第一條 付款\n甲乙\n第二條 保固\n＿元\n＿元\n【註腳】\n註", repr(odt_text(buf.getvalue()))
 # 範本自帶的使用說明、附表在合約沒有納入時不列為差異
 note_tpl = parse("契約範本使用說明及注意事項\n說明一\n說明二\n立契約人：機關\n第一條 履約\n履約內容。\n附表 測試表\n附表內容一\n附表內容二\n")
 note_rep = report(note_tpl, parse("立契約人：機關\n第一條 履約\n履約內容。\n"))
 assert note_rep["hidden_template"] == 6 and not [r for r in note_rep["rows"] if r["status"] == "刪除"], (note_rep["hidden_template"], note_rep["rows"])
+assert note_rep["hidden_sections"] == ["範本使用說明", "附表 測試表"], note_rep["hidden_sections"]
+part = report(note_tpl, parse("立契約人：機關\n第一條 履約\n履約內容。\n附表 測試表\n附表內容一\n"))
+assert [r["a"] for r in part["rows"] if r["status"] == "刪除"] == ["附表內容二"], "附表只刪一段時要列出來"
 # 判決提醒：與範本相同的條文也要標；合約已刪掉的條文不標；資料格式錯要擋下
 same = report(A, A)
 assert all(r["status"] == "相同" for r in same["rows"])
@@ -217,6 +231,7 @@ for d in J:
 for c in same["cases"]:
     for name, i in c["refs"]:
         assert names[i]["name"] == name and names[i]["result"] in ("廠商敗訴", "大部分敗訴", "廠商勝訴", "一部勝訴"), (name, i)
+    assert c["win"] == all("勝訴" in names[i]["result"] for _, i in c["refs"]), ("勝: 標記和 judgments.json 不一致", c["reason"])
 todo = [x for c in same["cases"] for x in c["checks"]]
 assert {k for k, _ in todo} == {"前", "中"} and len({t for _, t in todo}) == len(todo), "檢核事項不可重複，網頁用文字當鍵"
 REF = " | 名稱@TPHV,113,重上,4,20260429,1"

@@ -12,8 +12,11 @@ T = "{%s}" % NS["text"]
 MAX_XML_BYTES = 50 * 1024 * 1024
 
 
+SKIP = {T + "note", T + "tracked-changes", O + "annotation"}  # 註腳另外收集；修訂前的舊文字與批註不列入
+
+
 def _text(el, parts):
-    """段落內的所有文字，包含 text:s／text:tab／text:line-break 與註腳。"""
+    """段落內的所有文字，包含 text:s／text:tab／text:line-break；文字方塊裡的段落由 _walk 另外輸出。"""
     if el.text:
         parts.append(el.text)
     for c in el:
@@ -24,29 +27,22 @@ def _text(el, parts):
             parts.append("\t")
         elif tag == T + "line-break":
             parts.append("\n")
-        elif tag == T + "note":
-            # 註腳／尾註的文字會另外收集，這裡先略過
-            pass
-        else:
+        elif tag not in SKIP and tag not in (T + "p", T + "h"):
             _text(c, parts)
         if c.tail:
             parts.append(c.tail)
 
 
-def _paragraph(p):
-    parts = []
-    _text(p, parts)
-    return "".join(parts)
-
-
-def _notes(root):
-    out = []
-    for note in root.iter(T + "note"):
-        for p in note.iter(T + "p"):
-            t = _paragraph(p).strip()
-            if t:
-                out.append(t)
-    return out
+def _walk(el, lines):
+    """依文件順序輸出段落與標題（含清單、表格、區段、文字方塊裡的）。"""
+    for c in el:
+        if c.tag in SKIP:
+            continue
+        if c.tag in (T + "p", T + "h"):
+            parts = []
+            _text(c, parts)
+            lines.append("".join(parts))
+        _walk(c, lines)
 
 
 def odt_text(data):
@@ -65,23 +61,13 @@ def odt_text(data):
     if body is None:
         raise ValueError("檔案損壞、有密碼，或不是真正的 .odt")
     lines = []
-    for el in body:
-        tag = el.tag
-        if tag == T + "p" or tag == T + "h":
-            lines.append(_paragraph(el))
-        elif tag == T + "list":
-            for item in el.iter(T + "p"):
-                lines.append(_paragraph(item))
-        else:
-            for p in el.iter(T + "p"):
-                lines.append(_paragraph(p))
-            for h in el.iter(T + "h"):
-                lines.append(_paragraph(h))
-    # 去掉相鄰的重複（有些容器會遞迴到已在 list 內處理的段落）
-    out, seen = [], None
-    for line in lines:
-        if line == seen:
-            continue
-        out.append(line)
-        seen = line
-    return "\n".join(out)
+    _walk(body, lines)
+    for kind, title in (("footnote", "【註腳】"), ("endnote", "【尾註】")):
+        notes = []
+        for note in body.iter(T + "note"):
+            if note.get(T + "note-class", "footnote") == kind:
+                _walk(note, notes)
+        notes = [x for x in notes if x.strip()]
+        if notes:
+            lines += [title] + notes
+    return "\n".join(lines)

@@ -1607,7 +1607,7 @@ def judge_fills(tpl, con, disputes=None):
 
 
 def load_cases(text):
-    """判決提醒（格式見 cases.txt）→ [{reason, tip, refs: [[簡稱, 裁判書 ID]], checks: [[前|中, 事項]], pat}]。"""
+    """判決提醒（格式見 cases.txt）→ [{reason, win, tip, refs: [[簡稱, 裁判書 ID]], checks: [[前|中, 事項]], pat}]。"""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -1619,7 +1619,8 @@ def load_cases(text):
         if (not terms or not refs or any(len(x) != 2 or not x[0] or not CASE_ID_RE.fullmatch(x[1]) for x in refs)
                 or any(len(x) != 2 or x[0] not in ("前", "中") or not x[1] for x in checks)):
             raise ValueError(f"cases.txt 第 {n} 行格式不對：{line}")
-        out.append({"reason": m[2].strip(), "tip": m[3].strip(), "refs": refs, "checks": checks,
+        reason = m[2].strip()
+        out.append({"reason": reason.removeprefix("勝:").strip(), "win": reason.startswith("勝:"), "tip": m[3].strip(), "refs": refs, "checks": checks,
                     "pat": re.compile("|".join(map(_phrase, terms)))})
     return out
 
@@ -1667,6 +1668,8 @@ def best_template(con, templates):
         if m:
             ver = "%s%02d%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
             picked = [n for n in templates if n.rsplit("_", 1)[-1].split(".")[0] == ver]
+            if best_exact >= 0.05 or best_cos >= 0.35:  # 內容已看得出類別時，版次只用來挑同類別的版本
+                picked = [n for n in picked if n.rsplit("_", 1)[0] == name.rsplit("_", 1)[0]]
             if len(picked) == 1:
                 name = picked[0]
                 best_cos, best_exact = _cos(vecs[name], vcon), similarity(templates[name], con)
@@ -1854,21 +1857,45 @@ def _template_preamble(A):
     return set(range(start, end))
 
 
+def _attachments(A):
+    """附錄、附表的段落 → {段落序: 第幾份}, [各份名稱]。只有一行的（多半是內文剛好以「附表」開頭）併入前一份。"""
+    runs = []
+    for i, p in enumerate(A):
+        if p["sec"].lstrip().startswith(("附表", "附錄")):
+            if runs and runs[-1][-1] == i - 1 and A[i - 1]["sec"] == p["sec"]:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+    group, names, last = {}, [], None
+    for run in runs:
+        if not (len(run) == 1 and last == run[0] - 1):
+            names.append(A[run[0]]["sec"].strip())
+        group.update(dict.fromkeys(run, len(names) - 1))
+        last = run[-1]
+    return group, names
+
+
 def report(a, b, cases=None, agency=None, disputes=None):
     cases_list = _get_cases() if cases is None else cases
     agency_list = _get_agency() if agency is None else agency
     rows, sec_pair = _compare_detail(a, b)
     matched = sum(1.0 if r["status"] in ("相同", "填空", "移動") else 0.5 if r["status"] == "修改" else 0.0 for r in rows)
     score = matched / (max(len(a), len(b)) or 1)
-    # 範本自帶的使用說明與附表，合約沒有納入時不列為差異，免得淹沒真正的條文變動
+    # 範本自帶的使用說明與附錄、附表，合約整份沒有納入時不逐段列出，免得淹沒真正的條文變動；
+    # 只要合約留有該附錄的任何一段，被刪掉的就照常列出
     preamble = _template_preamble(a)
-    hidden = 0
+    group, names = _attachments(a)
+    used = {group.get(i) for r in rows if r["status"] != "刪除" for i in r["ai"]}
+    hidden, hidden_secs = 0, []
     shown = []
     for r in rows:
         only_pre = bool(r.get("ai")) and all(i in preamble for i in r["ai"])
-        only_attach = (r["sec"] or "").lstrip().startswith(("附表", "附錄"))
+        only_attach = bool(r["ai"]) and all(i in group and group[i] not in used for i in r["ai"])
         if r["status"] == "刪除" and (only_pre or only_attach):
             hidden += 1
+            label = "範本使用說明" if only_pre else names[group[r["ai"][0]]]
+            if label not in hidden_secs:
+                hidden_secs.append(label)
         else:
             shown.append(r)
     rows = shown
@@ -1885,10 +1912,10 @@ def report(a, b, cases=None, agency=None, disputes=None):
                 seen = {tuple(x) for x in jd}
                 jd += [x for x in judge_fills(pa["m"], pb["m"], disputes=disputes) if tuple(x) not in seen]
             r["judge"] = jd
-    return {"score": score, "rows": rows, "hidden_template": hidden, "sections": sections(a, b, sec_pair=sec_pair), "risks": risks(a, b, rows),
+    return {"score": score, "rows": rows, "hidden_template": hidden, "hidden_sections": hidden_secs, "sections": sections(a, b, sec_pair=sec_pair), "risks": risks(a, b, rows),
             "structure": structure(a, b, sec_pair=sec_pair),
             "unfilled": unfilled_fields(b, rows),
             "key_terms": key_numbers(a, b, rows),
             "external_refs": external_refs(b, rows),
-            "cases": [{k: c[k] for k in ("reason", "tip", "refs", "checks")} for c in cases_list],
+            "cases": [{k: c[k] for k in ("reason", "win", "tip", "refs", "checks")} for c in cases_list],
             "agency": [{k: c[k] for k in ("unit", "title", "look", "prep", "refs")} | {"clause": bool(c["pat"])} for c in agency_list]}
