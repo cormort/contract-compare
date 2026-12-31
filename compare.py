@@ -43,7 +43,7 @@ WORD_RE = re.compile(r"\w")
 WS_RE = re.compile(r"\s+")
 AFTER_END_RE = re.compile(r"(?<=[。;])\s+")
 TITLE_RE = re.compile(rf"^(?:第\s*{ARTICLE}\s*條(?:之\s*{ARTICLE})?|[{NUM}]+[、.])\s*")
-REF_RE = re.compile(rf"(?:本契約|本合約|契約|合約)\s*第\s*(\d+(?:\.\d+)+|{ARTICLE})\s*條(?:之\s*({ARTICLE}))?")
+REF_RE = re.compile(rf"(?:本契約|本合約|契約|合約)\s*第\s*(\d+(?:\.\d+)+|{ARTICLE})\s*條(?:之\s*({ARTICLE})(?![{NUM}\d般切定併部項款目種個次年月日天]))?")
 BOX_RE = re.compile(r"[□■]([^□■]*)")
 PARTY_HEAD_RE = re.compile(r"([^\n]{0,80}?)\(以下簡稱[「『\"]?(甲方|乙方)")
 PARTY_LINE_RE = re.compile(r"(?:^|[：:；;、,，])\s*(甲方|乙方)\s*[:：]\s*([^，,、；;\n]+)$")
@@ -55,9 +55,12 @@ COLON_END_RE = re.compile(r":(?:\([^()]*\))?$")
 CN_DIGITS = "零〇一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾佰兩"
 CN_NORM = str.maketrans("壹貳參肆伍陸柒捌玖拾佰兩仟〇", "一二三四五六七八九十百二千零")
 PCT_CN_RE = re.compile(rf"([百千萬])分之([{CN_DIGITS}]+(?:點[{CN_DIGITS}]+)?|\d+(?:\.\d+)?)")
-NUM_CN_RE = re.compile(rf"(?<!第)([{CN_DIGITS}]+)(?=個?(?:倍|次|日|天|工作天|日曆天|月|年|小時|週|周|季))")
+NUM_CN_RE = re.compile(rf"(?<![第{CN_DIGITS}])([{CN_DIGITS}]+)(?=個?(?:倍|次|日|天|工作天|日曆天|月|年|小時|週|周|季))")
 COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-AMOUNT_RE = re.compile(r"(?<!第)(\d+(?:\.\d+)?)(個?(?:工作|日曆)?)(‰|%|倍|次|小時|週|周|季|[日天月年元])")
+AMOUNT_RE = re.compile(r"(?<![第\d])(?<!\d\.)(\d+(?:\.\d+)?)(個?(?:工作|日曆)?)(‰|%|倍|次|小時|週|周|季|[日天月年元])")
+# 上限與數字之間不能隔著別的數字或標點，否則是在說另一個數字
+CAP_LEFT_RE = re.compile(r"(?<!無)(?<!為)(?<!未設)(?<!不設)上限[^\d，,、。;；]{0,16}$")
+CAP_RIGHT_RE = re.compile(r"[^\d，,、。;；]{0,8}(?:為(?:其|最高)?上?限|之上限)")
 VALID_UNITS = set("‰%倍次日天月年小時元週周季")
 # 日期先遮掉，避免把「114年3月15日」的日、月、年當成期限長度
 DATE_RE = re.compile(
@@ -1417,10 +1420,8 @@ def _unit_match(n, units):
 
 
 def _is_cap_context(text, start, end):
-    """數字前後同子句內有「上限／為限」時，代表金額或次數上限，新增時不應當成罰則提高。"""
-    left = re.split(r"[。;；]", text[:start])[-1][-16:]
-    right = re.split(r"[。;；]", text[end:])[0][:10]
-    return "上限" in left or "上限" in right or "為限" in right
+    """這個數字本身是上限（「上限為 X」「以 X 為上限／為限」）才算；同句的罰率與「無上限」不算。"""
+    return bool(CAP_LEFT_RE.search(text[:start]) or CAP_RIGHT_RE.match(text[end:]))
 
 
 def _numeric_judge(a, b, rules):

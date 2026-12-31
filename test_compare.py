@@ -487,6 +487,15 @@ assert judge("", "應於2小時內通報機關。") == []
 assert [x[0] for x in judge("", "複驗以1次為限。")] == ["不利"]
 assert any(x[0] == "不利" and "3年" in x[1] for x in judge("", "保固期間為3年。"))
 
+# 罰則與上限同句：只略過上限的數字，罰率仍要標；「無上限」不是上限
+for t in ("逾期違約金每日5‰，上限20%。", "逾期違約金按日依契約價金總額千分之五計罰，上限為20%。", "逾期違約金每日5‰，總額以20%為上限。",
+          "逾期違約金每日5‰且以20%為上限。", "逾期違約金以20%為上限，每日按5‰計罰。", "逾期違約金上限為20%且每日5‰。"):
+    for x, y, eff, verb in (("", t, "不利", "新增"), (t, "", "有利", "刪除")):
+        nums = [n for n in judge(x, y) if n[1].startswith(verb)]
+        assert len(nums) == 1 and nums[0][0] == eff and "5‰" in nums[0][1], (t, nums)
+assert any("5,000元" in x[1] for x in judge("", "逾期未改善每次罰款5,000元，累計無上限。"))
+assert any("5‰" in x[1] for x in judge("", "違約金無上限每日5‰。"))
+
 # judge_fills：說明內有空格、單一預設值不重複套到別的空格、不同單位預設值
 t_note_b = parse("第一條 罰則\n(一)(其他____；未載明者，為1‰)逾期違約金，每日____‰計算。\n")[1]
 c_note_keep = parse("第一條 罰則\n(一)(其他無；未載明者，為1‰)逾期違約金，每日5‰計算。\n")[1]
@@ -505,11 +514,18 @@ assert judge("廠商於第一次複驗不合格者。", "廠商於第二次複�
 assert judge("保固期第一年應免費維護。", "保固期第二年應免費維護。") == []
 assert judge("廠商於第1次複驗不合格者。", "廠商於第2次複驗不合格者。") == []
 
+for x, y in (("第12次", "第13次"), ("第十二次", "第十三次"), ("第二十次", "第三十次"), ("第九次", "第十次"), ("第十次", "第十一次")):
+    assert judge(f"廠商於{x}複驗不合格者。", f"廠商於{y}複驗不合格者。") == [], (x, y)
+assert judge("複驗以十二次為限。", "複驗以十三次為限。") and judge("複驗以12次為限。", "複驗以13次為限。")
+
 # 失效引用：支援 1.1／之X 條號，且附件不冒充本文條號
 s_11_bad = parse("1.1 付款\n機關應付款。\n1.2 保密\n廠商應依本契約第1.9條辦理。\n1.3 爭議\n法院。\n")
 assert [x["ref"] for x in structure(s_11_bad, s_11_bad)["broken_refs"]] == ["本契約第1.9條"]
 s_sub = parse("第一條 付款\n依本契約第1條之1與本契約第1條之2辦理。\n第一條之一 補充\n內容。\n")
 assert [x["ref"] for x in structure(s_sub, s_sub)["broken_refs"]] == ["本契約第1條之2"]
+# 「第5條之一般規定」「之二項事由」的「之一」「之二」不是條號
+s_word = parse("第一條 付款\n依本契約第1條之一般規定、本契約第一條之二項事由、本契約第1條之十二款及本契約第9條之一般規定辦理。\n")
+assert [x["ref"] for x in structure(s_word, s_word)["broken_refs"]] == ["本契約第9條"]
 s_att = parse("第一條 付款\n依本契約第16條辦理。\n第二條 保密\n保密。\n第16條附件\n清單。\n")
 assert [x["ref"] for x in structure(s_att, s_att)["broken_refs"]] == ["本契約第16條"]
 
