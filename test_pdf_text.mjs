@@ -102,6 +102,7 @@ test('pagesLinesToText strips multi-line running headers and reports unreadable 
   assert.deepEqual(res.text.split('\n'), ['第一條 付款', '廠商應交付。',
     '【PDF讀取提醒】第2–3頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。', '第二條 保密', '第三條 爭議']);
   assert.equal(res.emptyPages, 2);
+  assert.equal(res.textPages, 3);
   // 每頁都以條號開頭時，去掉數字後相同，也不可當成頁首刪掉
   const heads = pagesLinesToText(['一', '二', '三'].map((c, i) => [mk(`第${c}條 其他`, 60), mk(`內容${'甲乙丙'[i]}。`, 300)]));
   assert.equal(heads.text.split('\n').length, 6);

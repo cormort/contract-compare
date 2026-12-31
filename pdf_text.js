@@ -176,7 +176,7 @@ export function pagesLinesToText(pagesLines) {
   }
 
   const text = paras.join('\n').trim();
-  return { text, totalPages, textPages, emptyPages };
+  return { text, totalPages, textPages: totalPages - emptyPages, emptyPages };
 }
 
 let pdfjsPromise;
