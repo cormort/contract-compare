@@ -114,7 +114,7 @@ test('wrapped references are joined back, real headings are not', () => {
   const mk = (text, y, right) => ({ text, y, h: 12, left: 50, right, yRatio: y / 1000 });
   const open = '(一)機關得依政府採購法施行細則及本契約所載各項規定，並參照';
   const run = second => pagesLinesToText([[mk(open, 300, 560), mk(second, 320, 300)]]).text.split('\n');
-  for (const ref of ['第101條規定辦理。', '第五條之一第2項辦理。', '第20條、第21條辦理。', '附件一所列項目辦理。']) {
+  for (const ref of ['第101條規定辦理。', '第101條之規定辦理。', '第5條至第8條辦理。', '第五條之一第2項辦理。', '第20條、第21條辦理。', '附件一所列項目辦理。']) {
     assert.deepEqual(run(ref), [open + ref]);
     assert.deepEqual(pagesLinesToText([[mk(open, 900, 560)], [mk(ref, 300, 300)]]).text, open + ref);
   }

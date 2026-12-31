@@ -774,7 +774,7 @@ async function suggest(){
   }catch(e){if(my==seq)hint(e.message)}
 }
 // PDF 有讀不到文字的頁時，提醒寫在合約文字裡（pdf_text），這裡挑出來放到最上面
-const isPdfNote=t=>t.startsWith('【PDF讀取提醒】');
+const isPdfNote=t=>!!t&&t.startsWith('【PDF讀取提醒】');
 const pdfWarn=(R=rows)=>{const at=k=>R.map(r=>r[k]).filter(isPdfNote).map(t=>t.replace('【PDF讀取提醒】','').split('讀不到')[0].trim()).join('、');
   return [['b','合約'],['a','原始版']].map(([k,n])=>at(k)&&` 注意：${n} PDF 的${at(k)}讀不到文字（可能是掃描頁或空白頁），沒有列入比對；這些頁的條文會顯示成${k=='b'?'刪除':'新增'}，請對照原檔。`).join('')};
 async function run(msg=''){
@@ -1037,7 +1037,8 @@ function exportCsv(){
 function buildAiBrief(ctx){
   const C=ctx||{contractName:$('b').selectedOptions[0]?.textContent||$('b').value,baseName:(base||'').replace(/^[^/]+\//,'').replace(/\.\w+$/,''),low,rows,secs,risk,cases,agency,structure};
   const R=C.rows||[],S=C.secs||[],K=C.risk||[],CS=C.cases||[],AG=C.agency||[],ST=C.structure||{};
-  const cnt=k=>R.filter(r=>r.status==k).length, badCnt=R.filter(r=>(r.judge||[]).some(j=>j[0]=='不利')).length, warnCnt=R.filter(r=>r.cases&&r.cases.length).length;
+  const realR=R.filter(r=>!isPdfNote(r.a)&&!isPdfNote(r.b));
+  const cnt=k=>realR.filter(r=>r.status==k).length, badCnt=realR.filter(r=>(r.judge||[]).some(j=>j[0]=='不利')).length, warnCnt=realR.filter(r=>r.cases&&r.cases.length).length;
   const out=[
     '# 政府採購契約 AI 審約摘要包',
     '',
