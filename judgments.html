@@ -24,6 +24,8 @@
   --insbg:#edfbf2;
   --warn:#b54708;
   --warnbg:#fff8eb;
+  --mark:#fde68a;
+  --mark-fg:#181c20;
   --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.03);
   --radius:10px;
   --radius-sm:7px;
@@ -48,6 +50,8 @@
     --insbg:#11291c;
     --warn:#f5b96b;
     --warnbg:#2b2111;
+    --mark:#6b4e16;
+    --mark-fg:#fff7db;
     --shadow:0 1px 2px rgba(0,0,0,.28);
   }
 }
@@ -67,7 +71,7 @@ header{
   border-bottom:1px solid var(--line);
 }
 .header-inner{
-  max-width:1040px;
+  max-width:1080px;
   margin:0 auto;
   padding:20px 28px 18px;
   display:grid;
@@ -79,6 +83,12 @@ header{
   justify-content:space-between;
   align-items:flex-start;
   gap:12px 20px;
+}
+.header-nav{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
 }
 h1{font-size:21px;font-weight:700;letter-spacing:-.01em;margin:0;line-height:1.3}
 header p{margin:0;color:var(--mute);font-size:13.5px}
@@ -122,9 +132,13 @@ header p{margin:0;color:var(--mute);font-size:13.5px}
   border-bottom:1px solid var(--line);
 }
 .bar-inner{
-  max-width:1040px;
+  max-width:1080px;
   margin:0 auto;
   padding:10px 28px;
+  display:grid;
+  gap:8px;
+}
+.bar-row{
   display:flex;
   flex-wrap:wrap;
   gap:8px;
@@ -159,7 +173,7 @@ header p{margin:0;color:var(--mute);font-size:13.5px}
 }
 select,input{
   font:inherit;
-  font-size:14px;
+  font-size:13.5px;
   color:var(--fg);
   background:var(--surface);
   border:1px solid var(--line-2);
@@ -169,17 +183,52 @@ select,input{
   transition:border-color .15s;
 }
 select:hover,input:hover{border-color:var(--mute)}
+.btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  font:inherit;
+  font-size:13px;
+  font-weight:500;
+  color:var(--fg-2);
+  background:var(--surface);
+  border:1px solid var(--line-2);
+  border-radius:var(--radius-sm);
+  padding:6px 10px;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:border-color .15s,background .15s,color .15s;
+}
+.btn:hover{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+  color:var(--accent);
+  text-decoration:none;
+}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-ghost{
+  border-color:transparent;
+  background:transparent;
+  color:var(--mute);
+  padding:5px 8px;
+}
+.btn-ghost:hover{
+  border-color:var(--line);
+  background:var(--surface-2);
+  color:var(--fg);
+}
 .search-wrap{
   position:relative;
-  flex:1 1 200px;
-  min-width:160px;
+  flex:1 1 220px;
+  min-width:170px;
 }
 .search-wrap input{
   width:100%;
-  padding:6px 10px 6px 30px;
+  padding:6px 28px 6px 30px;
   border-radius:999px;
   background:var(--surface-2);
 }
+.search-wrap input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
 .search-wrap svg{
   position:absolute;
   left:10px;
@@ -190,23 +239,91 @@ select:hover,input:hover{border-color:var(--mute)}
   color:var(--mute);
   pointer-events:none;
 }
+.clear-q{
+  position:absolute;
+  right:6px;
+  top:50%;
+  transform:translateY(-50%);
+  border:0;
+  background:transparent;
+  color:var(--mute);
+  width:22px;
+  height:22px;
+  border-radius:999px;
+  cursor:pointer;
+  font-size:15px;
+  line-height:1;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+.clear-q:hover{background:var(--line);color:var(--fg)}
+.clear-q[hidden]{display:none}
+.bar-actions{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-left:auto;
+}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 main{
-  max-width:1040px;
+  max-width:1080px;
   margin:0 auto;
   padding:14px 28px 72px;
+}
+.chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin:2px 0 12px;
+}
+.chip{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 10px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--fg-2);
+  font:inherit;
+  font-size:12.5px;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s;
+}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip.active{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-weight:600;
+}
+.chip .cnt{
+  font-size:11.5px;
+  color:var(--mute);
+  font-variant-numeric:tabular-nums;
+}
+.chip.active .cnt{color:var(--accent)}
+
+.summary-row{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:8px 16px;
+  margin:4px 0 2px;
 }
 .summary{
   font-size:13.5px;
   color:var(--mute);
-  margin:6px 0 0;
+  margin:0;
   font-variant-numeric:tabular-nums;
 }
 h2{
   font-size:16.5px;
   font-weight:700;
-  margin:28px 0 10px;
+  margin:26px 0 10px;
   display:flex;
   flex-wrap:wrap;
   align-items:baseline;
@@ -221,22 +338,27 @@ article{
   border-radius:var(--radius);
   padding:16px 18px;
   box-shadow:var(--shadow);
-  transition:border-color .15s;
+  scroll-margin-top:132px;
+  transition:border-color .15s,box-shadow .2s;
 }
 article:hover{border-color:var(--line-2)}
+article.focused{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);
+}
 h3{
   font-size:16px;
   font-weight:700;
   margin:0 0 10px;
   display:flex;
   flex-wrap:wrap;
-  gap:6px 10px;
+  gap:6px 9px;
   align-items:center;
 }
-h3 a{
+h3 a.case-link{
   display:inline-flex;
   align-items:center;
-  gap:5px;
+  gap:4px;
 }
 .outcome{
   font-size:12.5px;
@@ -249,8 +371,9 @@ h3 a{
 .meta{
   margin-left:auto;
   display:inline-flex;
+  flex-wrap:wrap;
   align-items:center;
-  gap:8px;
+  gap:6px;
   font-weight:400;
   font-size:13px;
   color:var(--mute);
@@ -263,7 +386,38 @@ h3 a{
   font-size:12px;
   color:var(--fg-2);
 }
+.topic-tag{
+  padding:1px 8px;
+  border-radius:999px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-size:12px;
+  font-weight:500;
+}
 .date{font-family:var(--font-mono);font-size:12.5px}
+.copy-link{
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--mute);
+  font:inherit;
+  font-size:12px;
+  padding:1px 6px;
+  border-radius:6px;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s;
+}
+.copy-link:hover{
+  border-color:var(--line);
+  background:var(--surface-2);
+  color:var(--accent);
+}
+
+mark{
+  background:var(--mark);
+  color:var(--mark-fg);
+  padding:0 2px;
+  border-radius:3px;
+}
 
 dl{
   margin:0;
@@ -292,17 +446,74 @@ dd{margin:0;color:var(--fg-2);font-size:14.5px}
 }
 
 .empty-msg{
-  margin:28px 0;
-  padding:28px;
+  margin:24px 0;
+  padding:26px 20px;
   text-align:center;
   background:var(--surface);
   border:1px solid var(--line);
   border-radius:var(--radius);
   color:var(--mute);
+  display:grid;
+  gap:14px;
+  justify-items:center;
+}
+.ext-box{
+  margin-top:28px;
+  padding:16px 18px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  display:grid;
+  gap:10px;
+}
+.ext-box h4{
+  margin:0;
+  font-size:14.5px;
+  color:var(--fg);
+}
+.ext-box p{
+  margin:0;
+  font-size:13px;
+  color:var(--mute);
+}
+.ext-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
+}
+.query-code{
+  font-family:var(--font-mono);
+  font-size:13px;
+  padding:5px 10px;
+  border-radius:var(--radius-sm);
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  color:var(--fg);
+  word-break:break-all;
 }
 
-@media(max-width:700px){
+#toast{
+  position:fixed;
+  left:50%;
+  bottom:22px;
+  transform:translateX(-50%) translateY(12px);
+  background:var(--fg);
+  color:var(--canvas);
+  padding:8px 14px;
+  border-radius:999px;
+  font-size:13.5px;
+  font-weight:500;
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .18s,transform .18s;
+  z-index:50;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media(max-width:740px){
   .header-inner,.bar-inner,main{padding-left:16px;padding-right:16px}
+  .bar-actions{margin-left:0}
   .meta{margin-left:0;width:100%}
   dl{grid-template-columns:minmax(0,1fr);gap:2px}
   dt{margin-top:6px}
@@ -310,7 +521,7 @@ dd{margin:0;color:var(--fg-2);font-size:14.5px}
 @media print{
   :root{color-scheme:light}
   body{background:#fff}
-  #bar,header .nav-link{display:none}
+  #bar,.chips,.ext-box,.copy-link,header .nav-link,#toast{display:none}
   article{box-shadow:none;break-inside:avoid}
   *{print-color-adjust:exact}
 }
@@ -324,63 +535,332 @@ dd{margin:0;color:var(--fg-2);font-size:14.5px}
         <h1>政府採購判決整理</h1>
         <p>從承接廠商的角度，整理履約與停權爭議中廠商勝訴和敗訴的原因。勝敗以廠商為準。</p>
       </div>
-      <a class="nav-link" href="./">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        回契約檢視
-      </a>
+      <div class="header-nav">
+        <a class="nav-link" href="https://judgment.judicial.gov.tw/FJUD/default.aspx" target="_blank" rel="noopener noreferrer">
+          司法院裁判書系統 ↗
+        </a>
+        <a class="nav-link" href="./">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          回契約檢視
+        </a>
+      </div>
     </div>
-    <p class="disclaimer">案情與理由是摘要，請以判決原文為準。每件都讀過主文與主要理由（2026-12-30），但除最高行政法院兩件與不得上訴的桃園地院一件外，未查後續是否上訴或改判。案例是挑選的，不能用來推算勝訴率，也不是法律意見。</p>
+    <p class="disclaimer">案情與理由是摘要，請以判決原文為準。每件都讀過司法院判決主文與主要理由（2026-12-30～31），但除最高行政法院四件與不得上訴的桃園地院一件外，未查後續是否上訴或改判。案例是挑選的，不能用來推算勝訴率，也不是法律意見。</p>
   </div>
 </header>
 <div id="bar">
   <div class="bar-inner">
-    <div id="rseg" class="seg" role="group" aria-label="判決結果"></div>
-    <select id="k" aria-label="案件類型"></select>
-    <select id="t" aria-label="主題"></select>
-    <div class="search-wrap">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input id="q" type="search" placeholder="搜尋案號、案情、理由…" aria-label="搜尋">
+    <div class="bar-row">
+      <div id="rseg" class="seg" role="group" aria-label="判決結果"></div>
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="q" type="search" placeholder="搜尋案號、案情、理由（空白隔開多關鍵字）…" aria-label="搜尋">
+        <button id="clearQ" class="clear-q" type="button" aria-label="清除搜尋" hidden>×</button>
+      </div>
+      <div class="bar-actions">
+        <button id="copyMd" class="btn" type="button" title="將目前篩選結果複製為 Markdown 摘要">複製 Markdown</button>
+        <button id="dlCsv" class="btn" type="button" title="將目前篩選結果匯出為 CSV">匯出 CSV</button>
+      </div>
+    </div>
+    <div class="bar-row">
+      <select id="k" aria-label="案件類型"></select>
+      <select id="t" aria-label="主題"></select>
+      <select id="c" aria-label="法院層級"></select>
+      <select id="y" aria-label="裁判年份"></select>
+      <select id="s" aria-label="排序方式">
+        <option value="topic">依主題分組</option>
+        <option value="date">最新判決優先</option>
+        <option value="win">廠商勝訴優先</option>
+      </select>
+      <button id="resetBtn" class="btn btn-ghost" type="button" hidden>重設篩選</button>
     </div>
   </div>
 </div>
-<main id="out"></main>
+<main>
+  <div id="chips" class="chips" role="group" aria-label="快速主題篩選"></div>
+  <div id="out"></div>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
 const $=id=>document.getElementById(id),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const win=d=>/勝訴/.test(d.result);let all=[],resFilter='';
-const fill=(id,opts)=>{$(id).replaceChildren(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));$(id).onchange=draw};
-function card(d){
-  const a=el('article'),h=el('h3'),l=el('a',null,d.name),dl=el('dl');
-  l.href='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(d.id);l.target='_blank';l.rel='noopener noreferrer';
-  const meta=el('span','meta');meta.append(el('span','kind-tag',d.kind),el('span','date',d.date));
+const JUD_BASE='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id=';
+const FJUD_SEARCH='https://judgment.judicial.gov.tw/FJUD/default.aspx';
+const win=d=>/勝訴/.test(d.result);
+const winRank=d=>({'廠商勝訴':3,'一部勝訴':2,'大部分敗訴':1,'廠商敗訴':0}[d.result]??0);
+const courtLevel=d=>d.id.startsWith('TPAA,')?'最高行政法院':/^(TPBA|TCBA|KSBA|TPHV|KSHV|TCHV|TNHV|HLHV),/.test(d.id)?'高等／高行法院':d.id.startsWith('IPCV,')?'智財法院':'地方法院';
+const yearOf=d=>Number((d.date||'').slice(0,4))||0;
+const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const csvCell=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s)&&!/^-\d+(\.\d+)?$/.test(s))s="'"+s;return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+
+let all=[],shown=[],resFilter='',maxYear=2026,toastTimer;
+function notify(msg){
+  const t=$('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2000);
+}
+async function copyText(text,okMsg){
+  try{await navigator.clipboard.writeText(text);notify(okMsg);return}catch(e){}
+  const ta=el('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0';
+  document.body.append(ta);ta.select();
+  try{document.execCommand('copy');notify(okMsg)}catch(e){notify('複製失敗，請手動選取')}
+  ta.remove();
+}
+function markText(text,terms){
+  const f=document.createDocumentFragment();
+  if(!terms.length){f.append(text);return f}
+  const re=new RegExp('('+terms.map(escRe).join('|')+')','gi');
+  let last=0;
+  for(const m of text.matchAll(re)){
+    if(m.index>last)f.append(text.slice(last,m.index));
+    f.append(el('mark',null,m[0]));
+    last=m.index+m[0].length;
+  }
+  if(last<text.length)f.append(text.slice(last));
+  return f;
+}
+function getTerms(){
+  return $('q').value.trim().split(/\s+/).filter(Boolean);
+}
+function matchYear(d,y){
+  if(!y)return true;
+  const yr=yearOf(d);
+  if(y=='3y')return yr>=maxYear-2;
+  if(y=='5y')return yr>=maxYear-4;
+  if(y=='old')return yr>0&&yr<=maxYear-5;
+  return true;
+}
+function syncUrl(){
+  const p=new URLSearchParams();
+  if(resFilter)p.set('res',resFilter);
+  for(const [k,id] of [['kind','k'],['topic','t'],['court','c'],['year','y'],['sort','s']]){
+    const v=$(id).value;
+    if(v&&!(k=='sort'&&v=='topic'))p.set(k,v);
+  }
+  const q=$('q').value.trim();
+  if(q)p.set('q',q);
+  const qs=p.toString(),url=location.pathname+(qs?'?'+qs:'')+location.hash;
+  history.replaceState(null,'',url);
+}
+function card(d,terms,showTopic){
+  const a=el('article'),h=el('h3'),l=el('a','case-link'),dl=el('dl');
+  a.dataset.id=d.id;
+  l.href=JUD_BASE+encodeURIComponent(d.id);l.target='_blank';l.rel='noopener noreferrer';
+  l.append(markText(d.name,terms),' ↗');
+  const meta=el('span','meta');
+  if(showTopic)meta.append(el('span','topic-tag',d.topic));
+  meta.append(el('span','kind-tag',d.kind),el('span','date',d.date));
+  const cp=el('button','copy-link','連結');
+  cp.type='button';cp.title='複製這筆判決的直接連結';
+  cp.onclick=()=>{
+    const u=location.origin+location.pathname+'#'+encodeURIComponent(d.id);
+    history.replaceState(null,'',location.pathname+location.search+'#'+encodeURIComponent(d.id));
+    document.querySelectorAll('article.focused').forEach(x=>x.classList.remove('focused'));
+    a.classList.add('focused');
+    copyText(u,`已複製「${d.name}」連結`);
+  };
+  meta.append(cp);
   h.append(l,el('span','outcome '+(win(d)?'win':'lose'),d.result),meta);
-  for(const [k,v] of [['案情',d.facts],['法院理由',d.why]])dl.append(el('dt',null,k),el('dd',null,v));
-  const tip=el('div','tip-box');tip.append(el('b',null,'實務提醒'),el('span',null,d.tip));
+  for(const [k,v] of [['案情',d.facts],['法院理由',d.why]]){
+    const dd=el('dd');dd.append(markText(v,terms));
+    dl.append(el('dt',null,k),dd);
+  }
+  const tip=el('div','tip-box'),tipSpan=el('span');
+  tipSpan.append(markText(d.tip,terms));
+  tip.append(el('b',null,'實務提醒'),tipSpan);
   a.append(h,dl,tip);return a;
 }
-function draw(){
-  const [k,t]=['k','t'].map(i=>$(i).value),q=$('q').value.trim().toLowerCase();
-  const list=all.filter(d=>(!resFilter||win(d)==(resFilter=='win'))&&(!k||d.kind==k)&&(!t||d.topic==t)&&(!q||Object.values(d).join(' ').toLowerCase().includes(q)));
-  const out=[el('p','summary',`共顯示 ${list.length} 件（全部 ${all.length} 件）`)];
-  for(const x of new Set(list.map(d=>d.topic))){
-    const g=list.filter(d=>d.topic==x).sort((a,b)=>win(b)-win(a)||b.date.localeCompare(a.date)),w=g.filter(win).length,h=el('h2',null,x);
-    h.append(el('small',null,[w&&`勝訴 ${w} 件`,g.length-w&&`敗訴 ${g.length-w} 件`].filter(Boolean).join('、')));
-    const wrap=el('div','cards');wrap.append(...g.map(card));
-    out.push(h,wrap);
-  }
-  $('out').replaceChildren(...(list.length?out:[el('p','empty-msg','沒有符合的判決，請放寬條件。')]));
+function buildExternalBox(terms,topic,isEmpty){
+  const box=el('section','ext-box');
+  box.append(
+    el('h4',null,isEmpty?'在精選清單裡找不到？直接去司法院查更多判決':'想查更多同類判決？前往司法院裁判書系統'),
+    el('p',null,'本站僅收錄人工讀過原文的精選政府採購案例。可用下方檢索詞到司法院裁判書查詢系統擴大搜尋（語法：「+」表同時包含、「|」表任一包含、「-」表排除）。')
+  );
+  const parts=['政府採購'];
+  if(terms.length)parts.push(...terms);
+  else if(topic)parts.push(topic);
+  else parts.push('履約');
+  const qStr=parts.join(' + ');
+  const row=el('div','ext-row');
+  row.append(el('code','query-code',qStr));
+  const cp=el('button','btn','複製檢索詞');cp.type='button';
+  cp.onclick=()=>copyText(qStr,'已複製司法院檢索詞');
+  const go=el('a','btn','前往司法院查詢 ↗');
+  go.href=FJUD_SEARCH;go.target='_blank';go.rel='noopener noreferrer';
+  row.append(cp,go);
+  box.append(row);
+  return box;
 }
-fetch('judgments.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
-  all=j;const n=f=>all.filter(f).length,u=k=>[...new Set(all.map(d=>d[k]))];
-  const segs=[['',`全部（${all.length}）`],['win',`勝訴（${n(win)}）`],['lose',`敗訴（${n(d=>!win(d))}）`]];
-  const renderSeg=()=>$('rseg').replaceChildren(...segs.map(([v,t])=>{const b=el('button',resFilter==v?'active':'',t);b.onclick=()=>{resFilter=v;renderSeg();$('rseg').querySelector('.active').focus();draw()};return b}));
+function renderChips(){
+  const active=$('t').value,counts=new Map();
+  for(const d of all)counts.set(d.topic,(counts.get(d.topic)||0)+1);
+  const topics=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
+  const mk=(v,label,cnt)=>{
+    const b=el('button','chip'+(active==v?' active':''));b.type='button';
+    b.append(label,el('span','cnt',String(cnt)));
+    b.onclick=()=>{$('t').value=(active==v&&v)?'':v;draw()};
+    return b;
+  };
+  $('chips').replaceChildren(mk('','全部主題',all.length),...topics.map(([t,n])=>mk(t,t,n)));
+}
+function hasActiveFilter(){
+  return !!(resFilter||$('k').value||$('t').value||$('c').value||$('y').value||$('q').value.trim()||$('s').value!='topic');
+}
+function resetFilters(){
+  resFilter='';
+  for(const id of ['k','t','c','y'])$(id).value='';
+  $('s').value='topic';
+  $('q').value='';
   renderSeg();
+  draw();
+}
+function draw(skipSync){
+  const k=$('k').value,t=$('t').value,c=$('c').value,y=$('y').value,s=$('s').value;
+  const terms=getTerms(),lowTerms=terms.map(x=>x.toLowerCase());
+  $('clearQ').hidden=!$('q').value;
+  $('resetBtn').hidden=!hasActiveFilter();
+  renderChips();
+  const list=all.filter(d=>{
+    if(resFilter&&win(d)!=(resFilter=='win'))return false;
+    if(k&&d.kind!=k)return false;
+    if(t&&d.topic!=t)return false;
+    if(c&&courtLevel(d)!=c)return false;
+    if(!matchYear(d,y))return false;
+    if(lowTerms.length){
+      const hay=Object.values(d).join(' ').toLowerCase();
+      if(!lowTerms.every(w=>hay.includes(w)))return false;
+    }
+    return true;
+  });
+  shown=list;
+  $('copyMd').disabled=$('dlCsv').disabled=!list.length;
+  if(!skipSync)syncUrl();
+
+  const wAll=list.filter(win).length;
+  const sumRow=el('div','summary-row');
+  const breakdown=list.length?`（勝訴含一部 ${wAll} 件、敗訴 ${list.length-wAll} 件）`:'';
+  sumRow.append(el('p','summary',`共顯示 ${list.length} 件／全部 ${all.length} 件${breakdown}`));
+  const out=[sumRow];
+
+  if(!list.length){
+    const empty=el('div','empty-msg');
+    empty.append(el('div',null,'沒有符合條件的判決，可以放寬篩選或清除關鍵字。'));
+    const btn=el('button','btn','重設所有篩選');btn.type='button';btn.onclick=resetFilters;
+    empty.append(btn);
+    out.push(empty,buildExternalBox(terms,t,true));
+    $('out').replaceChildren(...out);
+    return;
+  }
+
+  if(s=='topic'){
+    for(const x of new Set(list.map(d=>d.topic))){
+      const g=list.filter(d=>d.topic==x).sort((a,b)=>winRank(b)-winRank(a)||b.date.localeCompare(a.date));
+      const w=g.filter(win).length,h=el('h2',null,x);
+      h.append(el('small',null,[w&&`勝訴 ${w} 件`,g.length-w&&`敗訴 ${g.length-w} 件`].filter(Boolean).join('、')));
+      const wrap=el('div','cards');wrap.append(...g.map(d=>card(d,terms,false)));
+      out.push(h,wrap);
+    }
+  }else{
+    const sorted=[...list].sort(s=='date'
+      ?(a,b)=>b.date.localeCompare(a.date)||winRank(b)-winRank(a)
+      :(a,b)=>winRank(b)-winRank(a)||b.date.localeCompare(a.date));
+    const wrap=el('div','cards');wrap.style.marginTop='12px';
+    wrap.append(...sorted.map(d=>card(d,terms,true)));
+    out.push(wrap);
+  }
+  out.push(buildExternalBox(terms,t,false));
+  $('out').replaceChildren(...out);
+}
+function focusHash(){
+  if(!location.hash||location.hash.length<2)return;
+  let id=location.hash.slice(1);
+  try{id=decodeURIComponent(id)}catch(e){}
+  if(!all.some(d=>d.id==id))return;
+  if(!shown.some(d=>d.id==id)){
+    resFilter='';
+    for(const i of ['k','t','c','y'])$(i).value='';
+    $('q').value='';
+    renderSeg();
+    draw(true);
+  }
+  const target=[...document.querySelectorAll('article[data-id]')].find(x=>x.dataset.id==id);
+  if(!target)return;
+  document.querySelectorAll('article.focused').forEach(x=>x.classList.remove('focused'));
+  target.classList.add('focused');
+  target.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function exportCsv(){
+  if(!shown.length)return;
+  const header=['裁判名稱','裁判日期','結果','類型','主題','法院層級','案情','法院理由','實務提醒','司法院連結'];
+  const rows=shown.map(d=>[d.name,d.date,d.result,d.kind,d.topic,courtLevel(d),d.facts,d.why,d.tip,JUD_BASE+encodeURIComponent(d.id)]);
+  const csv='\ufeff'+[header,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
+  const a=el('a'),u=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.href=u;a.download=`政府採購判決整理_${shown.length}件.csv`;a.click();
+  setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+function copyMarkdown(){
+  if(!shown.length)return;
+  const lines=[
+    `# 政府採購判決摘要（共 ${shown.length} 件）`,
+    '> 來源：政府採購契約檢視 — 判決整理（僅供參考，請以司法院原文為準）',
+    ''
+  ];
+  for(const d of shown){
+    lines.push(
+      `## ${d.name}（${d.result}｜${d.kind}｜${d.topic}｜${d.date}）`,
+      `- **案情**：${d.facts}`,
+      `- **法院理由**：${d.why}`,
+      `- **實務提醒**：${d.tip}`,
+      `- **司法院原文**：${JUD_BASE}${encodeURIComponent(d.id)}`,
+      ''
+    );
+  }
+  copyText(lines.join('\n'),`已複製 ${shown.length} 件判決 Markdown`);
+}
+
+let renderSeg=()=>{};
+const fill=(id,opts)=>{$(id).replaceChildren(...opts.map(([v,t])=>{const o=el('option',null,t);o.value=v;return o}));$(id).onchange=()=>draw()};
+
+fetch('judgments.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  all=j;
+  maxYear=Math.max(...all.map(yearOf),2026);
+  const n=f=>all.filter(f).length,u=k=>[...new Set(all.map(d=>d[k]))];
+  const segs=[['',`全部（${all.length}）`],['win',`勝訴（${n(win)}）`],['lose',`敗訴（${n(d=>!win(d))}）`]];
+  renderSeg=()=>$('rseg').replaceChildren(...segs.map(([v,t])=>{
+    const b=el('button',resFilter==v?'active':'',t);b.type='button';
+    b.onclick=()=>{resFilter=v;renderSeg();$('rseg').querySelector('.active').focus();draw()};
+    return b;
+  }));
   fill('k',[['','全部類型'],...u('kind').map(x=>[x,`${x}（${n(d=>d.kind==x)}）`])]);
   fill('t',[['','全部主題'],...u('topic').map(x=>[x,`${x}（${n(d=>d.topic==x)}）`])]);
+  const courtOrder=['最高行政法院','高等／高行法院','智財法院','地方法院'].filter(x=>n(d=>courtLevel(d)==x)>0);
+  fill('c',[['','全部法院'],...courtOrder.map(x=>[x,`${x}（${n(d=>courtLevel(d)==x)}）`])]);
+  fill('y',[
+    ['','全部年份'],
+    ['3y',`近 3 年（${maxYear-2}–${maxYear}，${n(d=>matchYear(d,'3y'))}）`],
+    ['5y',`近 5 年（${maxYear-4}–${maxYear}，${n(d=>matchYear(d,'5y'))}）`],
+    ['old',`${maxYear-5} 年以前（${n(d=>matchYear(d,'old'))}）`]
+  ]);
+  $('s').onchange=()=>draw();
+
+  // 從網址還原篩選條件
+  const p=new URLSearchParams(location.search);
+  if(['win','lose'].includes(p.get('res')))resFilter=p.get('res');
+  const setSel=(id,val)=>{if(val&&[...$(id).options].some(o=>o.value==val))$(id).value=val};
+  setSel('k',p.get('kind'));setSel('t',p.get('topic'));setSel('c',p.get('court'));setSel('y',p.get('year'));setSel('s',p.get('sort'));
+  if(p.get('q'))$('q').value=p.get('q');
+
+  renderSeg();
   let timer,ime=false;
-  const sched=()=>{clearTimeout(timer);timer=setTimeout(draw,120)};
+  const sched=()=>{clearTimeout(timer);timer=setTimeout(()=>draw(),120)};
   $('q').oncompositionstart=()=>{ime=true};$('q').oncompositionend=()=>{ime=false;sched()};
   $('q').oninput=()=>{if(!ime)sched()};
-  draw();
+  $('clearQ').onclick=()=>{$('q').value='';$('q').focus();draw()};
+  $('resetBtn').onclick=resetFilters;
+  $('dlCsv').onclick=exportCsv;
+  $('copyMd').onclick=copyMarkdown;
+  window.addEventListener('hashchange',focusHash);
+
+  draw(true);
+  focusHash();
 }).catch(()=>$('out').replaceChildren(el('p','empty-msg','判決資料載入失敗，請重新整理頁面。')));
 </script>
 </body>
