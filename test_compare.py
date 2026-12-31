@@ -671,4 +671,40 @@ with _tf.TemporaryDirectory() as _d:
     except ValueError:
         pass
 
+# 重點盤點：未填寫／未勾選欄位、關鍵數字與期限對照、外指文件清點
+audit_tpl = parse(
+    "第一條 履約標的\n"
+    "(一)工作項目詳如需求說明書及附件一。\n"
+    "第二條 付款期限\n"
+    "(一)機關應於接到請款單據後15工作天內付款。\n"
+    "第三條 保固\n"
+    "(一)保固期間為____年（未載明者，為1年）。\n"
+    "(二)保固保證金發還方式：\n"
+    "□一次發還。\n"
+    "□按比例分次發還。\n"
+    "第四條 遲延履約\n"
+    "(一)逾期違約金，每日依契約價金總額____‰（未載明者，為1‰）計算，以契約價金總額20%為上限。\n"
+)
+audit_con = parse(
+    "第一條 履約標的\n"
+    "(一)工作項目詳如需求說明書、服務建議書及附件一。\n"
+    "第二條 付款期限\n"
+    "(一)機關應於接到請款單據後30工作天內付款。\n"
+    "第三條 保固\n"
+    "(一)保固期間為____年（未載明者，為1年）。\n"
+    "(二)保固保證金發還方式：\n"
+    "□一次發還。\n"
+    "□按比例分次發還。\n"
+    "第四條 遲延履約\n"
+    "(一)逾期違約金，每日依契約價金總額5‰（未載明者，為1‰）計算，以契約價金總額20%為上限。\n"
+)
+audit_rep = report(audit_tpl, audit_con)
+assert any("尚有空白欄位" in u["kinds"] and "保固" in u["sec"] for u in audit_rep["unfilled"]), audit_rep["unfilled"]
+assert any("勾選" in " ".join(u["kinds"]) and "保固" in u["sec"] for u in audit_rep["unfilled"]), audit_rep["unfilled"]
+assert any(k["cat"] == "付款期限" and "15工作天" in k["a_vals"] and "30工作天" in k["b_vals"] for k in audit_rep["key_terms"]), audit_rep["key_terms"]
+assert any(k["cat"] == "逾期違約金" and "預設 1‰" in k["a_vals"] and "5‰" in k["b_vals"] for k in audit_rep["key_terms"]), audit_rep["key_terms"]
+assert any(k["cat"] == "保固期間" and k["blank"] for k in audit_rep["key_terms"]), audit_rep["key_terms"]
+ext_docs = {e["doc"] for e in audit_rep["external_refs"]}
+assert {"需求說明書／規格書", "服務建議書／工作計畫書", "契約附件／附表／附錄"} <= ext_docs, ext_docs
+
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

@@ -93,7 +93,8 @@ with tempfile.TemporaryDirectory() as tmp:
                                     {"Content-Type": "application/pdf", "X-Upload": "1"})
                 assert code == 200 and res["name"] == "c.pdf", (code, res)
                 code, rep = request(port, "GET", "/api/compare?a=templates/%E6%B8%AC%E8%A9%A6%E7%AF%84%E6%9C%AC.docx&b=contracts/c.pdf")
-                assert code == 200 and any(r["status"] == "修改" and "30" in r["a"] and "60" in r["b"] for r in rep["rows"]), (code, rep)
+                assert code == 200 and {"unfilled", "key_terms", "external_refs"} <= rep.keys(), (code, rep)
+                assert any(r["status"] == "修改" and "30" in r["a"] and "60" in r["b"] for r in rep["rows"]), (code, rep)
             finally:
                 _cmp.pdf_text = old_pdf_text
             # DNS rebinding 防護：錯誤的 Host 不可讀
