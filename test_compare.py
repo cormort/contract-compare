@@ -587,7 +587,7 @@ assert sum(r["status"] == "新增" for r in long_rows) == 14
 # 文字型 PDF 清理（頁首頁尾、頁碼、跨頁斷行合併）與 DOCX vs PDF 跨格式比對
 import tempfile as _tf
 from pathlib import Path as _Path
-from pdf_text import clean_pdf_pages, pdf_text
+from pdf_text import _extract_pages_python as _pt_pages, clean_pdf_pages, pdf_text
 
 pdf_pages = [
     "勞務採購契約範本（114.12.31）\n第一條 付款\n(一)機關於接到廠商提出請款單據後十五工作天內給付契\n約價金，但有爭議者不在此限。\n(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提\n第 1 頁，共 3 頁",
@@ -615,6 +615,35 @@ assert pdf_multi.split("\n") == [
     "第三條 條名三", "(一)第三條的內容應依規定辦理。", "第四條 條名四", "(一)第四條的內容應依規定辦理。",
     "【PDF讀取提醒】第7頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。"], pdf_multi
 assert any(p["text"].startswith("【PDF讀取提醒】") for p in parse(pdf_multi))
+# 引用的條號、附件剛好換行到行首要接回前一行；真正的條名、項次仍另起一段
+W = "(一)廠商逾期未改善者，機關得依政府採購法施行細則及本契約所載各項規定，並參照"
+for ref in ("第101條規定辦理。", "第五條之一第2項辦理。", "第20條、第21條辦理。", "附件一所列項目辦理。"):
+    assert clean_pdf_pages([f"第一條 付款\n{W}\n{ref}\n第二條 保密\n(一)保密。"]).split("\n")[1:3] == [W + ref, "第二條 保密"], ref
+    assert W + ref in clean_pdf_pages([f"第一條 付款\n{W}", f"{ref}\n第二條 保密"]), ref
+for head in ("第二條 規範及保密", "第二條 保密", "(二)規定如下。", "附件一 服務清單"):
+    assert head in clean_pdf_pages([f"第一條 付款\n{W}\n{head}\n(一)保密。"]).split("\n"), head
+assert "第二條 規定事項" in clean_pdf_pages([f"第一條 付款\n{W}辦理。\n第二條 規定事項\n(一)保密。"]).split("\n")
+# 只限制列印／複製的 PDF 不用密碼就能開，不可誤報有密碼
+import sys as _sys, types as _types
+class _Reader:
+    is_encrypted, need = True, ""
+    def __init__(self, p): self.pages = [_types.SimpleNamespace(extract_text=lambda: "第一條 付款")]
+    def decrypt(self, pw): return int(pw == self.need)
+_old_mod = _sys.modules.get("pypdf")
+_sys.modules["pypdf"] = _types.SimpleNamespace(PdfReader=_Reader)
+try:
+    assert _pt_pages(_Path("a.pdf")) == ["第一條 付款"]
+    _Reader.need = "secret"
+    try:
+        _pt_pages(_Path("a.pdf"))
+        raise SystemExit("需要密碼的 PDF 沒有被擋下")
+    except ValueError as e:
+        assert "密碼保護" in str(e)
+finally:
+    if _old_mod is None:
+        del _sys.modules["pypdf"]
+    else:
+        _sys.modules["pypdf"] = _old_mod
 # pdftotext 要用 -layout，否則空格欄位的段落會被拆散重排
 import pdf_text as _pt
 _old_run, _seen = _pt.subprocess.run, []

@@ -20,6 +20,11 @@ const LABEL_START_RE = new RegExp(
   + '(?:附件|附錄|附表))'
 );
 
+// 引用的條號、附件剛好換行到行首（「…依採購法／第101條規定辦理」）是接續前一行，不是條名
+const REF_CONT_RE = /^\s*(?:第\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]+\s*條(?:\s*之\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]+)?|(?:附件|附錄|附表)\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]*)\s*(?:第\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]+\s*[項款目]|規定(?!事項)|所[定列稱載]|[及與或等、，,。；;）)]|辦理|約定(?!事項)|但書)/;
+/** 這一行是否另起一段；prevOpen 表示前一行寫滿且句子未完。 */
+const isNewPara = (text, prevOpen) => LABEL_START_RE.test(text) && !(prevOpen && REF_CONT_RE.test(text));
+
 // 台灣公文／政府契約常見獨立頁碼行
 const PAGE_NUM_RE = /^(?:第\s*\d+\s*頁(?:\s*[,，/／]\s*共\s*\d+\s*頁)?|共\s*\d+\s*頁\s*[,，/／]?\s*第\s*\d+\s*頁|[-–—－]\s*\d+\s*[-–—－]|\d+\s*[/／]\s*\d+|page\s+\d+(?:\s+of\s+\d+)?|p\.?\s*\d+)$/i;
 const PURE_NUM_RE = /^\d{1,4}$/;
@@ -52,16 +57,14 @@ function headerFooterKey(text) {
 
 /**
  * 將單頁具視覺座標的文字項目（x, y 向下遞增, w, h, str）聚合成由上而下的視覺行。
- * 預設略過極端上下頁緣（各 4%），保留其餘行供跨頁重複頁首／頁尾偵測處理。
+ * 只略過落在頁面外的文字；頁首頁尾留給跨頁重複偵測處理，避免漏掉窄邊界 PDF 的條文。
  */
 export function itemsToPageLines(rawItems, pageWidth, pageHeight) {
-  const mt = pageHeight * 0.04;
-  const mb = pageHeight * 0.04;
   const items = rawItems
     .filter(it => it.str && it.str.trim())
     .filter(it => {
       const cy = it.y - (it.h || 12) / 2;
-      return cy >= mt && cy <= pageHeight - mb;
+      return cy >= 0 && cy <= pageHeight;
     });
   if (!items.length) return [];
 
@@ -153,9 +156,8 @@ export function pagesLinesToText(pagesLines) {
     let prev = null;
     for (let idx = 0; idx < lines.length; idx++) {
       const l = lines[idx];
-      const startsLabel = LABEL_START_RE.test(l.text);
       if (idx === 0) {
-        if (prevPageEndedOpen && paras.length && !startsLabel) {
+        if (prevPageEndedOpen && paras.length && !isNewPara(l.text, true)) {
           paras[paras.length - 1] = joinText(paras.at(-1), l.text);
         } else {
           paras.push(l.text);
@@ -164,7 +166,7 @@ export function pagesLinesToText(pagesLines) {
         const nearRight = prev.right >= maxRight - prev.h * 2.2;
         const smallGap = (l.y - prev.y) < prev.h * 2.4;
         const prevOpen = !END_PUNCT_RE.test(prev.text);
-        if (!startsLabel && smallGap && nearRight && (prevOpen || prev.right >= maxRight - prev.h * 1.2)) {
+        if (!isNewPara(l.text, prevOpen && nearRight) && smallGap && nearRight && (prevOpen || prev.right >= maxRight - prev.h * 1.2)) {
           paras[paras.length - 1] = joinText(paras.at(-1), l.text);
         } else {
           paras.push(l.text);
