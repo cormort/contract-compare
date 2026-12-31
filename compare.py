@@ -13,10 +13,11 @@ import unicodedata
 from functools import lru_cache
 
 from docx_text import docx_text
+from pdf_text import pdf_text
 
 ROOT = pathlib.Path(__file__).resolve().parent
 CACHE = ROOT / "cache"
-EXTS = {".docx", ".doc", ".odt"}
+EXTS = {".docx", ".doc", ".odt", ".pdf"}
 _lock = threading.Lock()
 
 CHECKED = "■█☑☒▣✓✔✅\uf052\uf0fe\uf0fd\uf0fc\uf06e"
@@ -85,10 +86,13 @@ B = "\0"  # 空格欄位的內部標記
 
 
 def to_text(path):
-    """轉成純文字。.docx 直接讀；.doc、.odt 先用 LibreOffice 轉成 .docx（依修改時間快取）。"""
+    """轉成純文字。.docx／.pdf 直接讀；.doc、.odt 先用 LibreOffice 轉成 .docx（依修改時間快取）。"""
     path = pathlib.Path(path)
-    if path.suffix.lower() == ".docx":
+    ext = path.suffix.lower()
+    if ext == ".docx":
         return docx_text(path.read_bytes())
+    if ext == ".pdf":
+        return pdf_text(path)
     out = CACHE / path.parent.name / (path.name + ".docx")
     mtime = path.stat().st_mtime_ns
     if not out.exists() or out.stat().st_mtime_ns < mtime:

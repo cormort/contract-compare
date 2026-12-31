@@ -645,7 +645,7 @@ td.num-col,th.num-col{text-align:right}
 
 /* Drag Overlay */
 body.drag::after{
-  content:"放開以加入合約（.docx）";
+  content:"放開以加入合約（.docx / .pdf）";
   position:fixed;
   inset:12px;
   z-index:99;
@@ -698,10 +698,10 @@ body.drag::after{
       <label class="f">原始版（工程會範本）<select id="a"></select></label>
       <button id="add" class="primary">加入合約…</button>
       <button id="del" class="danger" hidden>移除這份合約</button>
-      <input type="file" id="file" accept=".docx,.doc,.odt" multiple hidden>
+      <input type="file" id="file" accept=".docx,.doc,.odt,.pdf" multiple hidden>
     </div>
     <p id="hint" role="status"></p>
-    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由 jsDelivr 提供的 Pyodide 執行；如要完全離線或自託管，見 README 的 vendor/pyodide 說明。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
+    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由 jsDelivr 提供的 Pyodide 執行（加入 PDF 時另行載入 pdf.js）；如要完全離線或自託管，見 README 的 vendor/ 說明。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
   </div>
 </header>
 <div id="bar" hidden></div>
@@ -735,15 +735,16 @@ function api(u,o){
 async function http(u,o){const r=await fetch(u,o),j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.error||`伺服器回應異常（${r.status}）`);return j}
 function fill(sel,groups,val){
   sel.replaceChildren(...groups.filter(([, ,n])=>n.length).map(([lab,dir,names])=>{
-    const g=el('optgroup');g.label=lab;
-    g.append(...names.map(n=>{const o=el('option',null,n.replace(/\.\w+$/,''));o.value=dir+'/'+n;return o}));return g}));
+    const g=el('optgroup'),stems=new Map();g.label=lab;
+    for(const n of names){const s=n.replace(/\.\w+$/,'');stems.set(s,(stems.get(s)||0)+1)}
+    g.append(...names.map(n=>{const s=n.replace(/\.\w+$/,''),o=el('option',null,stems.get(s)>1?n:s);o.value=dir+'/'+n;return o}));return g}));
   if(val)sel.value=val;
 }
 function emptyState(){
   const z=el('div','dropzone');z.tabIndex=0;z.setAttribute('role','button');
   z.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
   z.append(el('strong',null,'把合約拖曳到這裡，或點此選擇檔案'),
-    el('p',null,WEB?'支援 .docx 檔。合約只在你的瀏覽器裡讀取與比對，不會上傳至任何伺服器。':'支援 .docx、.doc、.odt 檔，或直接放入 contracts/ 資料夾。'));
+    el('p',null,WEB?'支援 .docx 與文字型 .pdf 檔（可比對範本，或 DOCX 與 PDF 互比）。合約只在你的瀏覽器裡讀取與比對，不會上傳至任何伺服器。':'支援 .docx、.doc、.odt 與文字型 .pdf 檔，或直接放入 contracts/ 資料夾。'));
   z.onclick=()=>$('file').click();
   z.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('file').click()}};
   return z;
@@ -772,12 +773,15 @@ async function suggest(){
     await run(s.score<.05?`沒有相近的範本，先以 ${n} 為原始版。`:`原始版：${n}${info}。`)
   }catch(e){if(my==seq)hint(e.message)}
 }
+// PDF 有讀不到文字的頁時，提醒寫在合約文字裡（pdf_text），這裡挑出來放到最上面
+const pdfWarn=()=>{const at=k=>rows.map(r=>r[k]).filter(t=>t.startsWith('【PDF讀取提醒】')).map(t=>t.replace('【PDF讀取提醒】','').split('讀不到')[0].trim()).join('、');
+  return [['b','合約'],['a','原始版']].map(([k,n])=>at(k)&&` 注意：${n} PDF 的${at(k)}讀不到文字（可能是掃描頁或空白頁），沒有列入比對；這些頁的條文會顯示成${k=='b'?'刪除':'新增'}，請對照原檔。`).join('')};
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
     rows=r.rows;secs=r.sections;risk=r.risks||[];cases=r.cases||[];agency=r.agency||[];structure=r.structure||{};low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
-    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):''));bar();draw()}
+    hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):'')+pdfWarn());bar();draw()}
   catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
 function tabBadge(v){
@@ -1034,7 +1038,7 @@ async function upload(files){
   if(last)await refresh('contracts/'+last);
   if(err.length)hint(err.join('　'));
 }
-if(WEB){$('about').hidden=false;$('file').accept='.docx';hint('正在載入比對程式與範本，第一次約需十幾秒…')}
+if(WEB){$('about').hidden=false;$('file').accept='.docx,.pdf';hint('正在載入比對程式與範本，第一次約需十幾秒…')}
 $('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(WEB?`從這個瀏覽器移除「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`:`移除「${n}」並清除它的檢核紀錄？檔案會移到 contracts/removed/，不會刪除；要復原請移回 contracts/。`))return;
   try{await api('/api/remove?name='+encodeURIComponent(n),{method:'POST',headers:{'X-Upload':'1'}});lsDel(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
 $('add').onclick=()=>$('file').click();

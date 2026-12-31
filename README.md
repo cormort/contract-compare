@@ -26,19 +26,19 @@
 
 ## 限制
 
-- 網頁版只收 `.docx`；掃描檔與 PDF 不支援。
+- 網頁版支援 `.docx` 與**文字型 `.pdf`**（可與工程會範本比對，也可 `DOCX vs PDF` 或 `PDF vs PDF` 互比）；掃描圖片型 PDF（無文字層）不支援，只有部分頁讀不到時會提醒是哪幾頁。
 - 風險條款依條名與關鍵字挑出，可能漏列或多列，也不判斷是否不利。
 - 用語字典只認得收錄過的寫法，會漏標也可能誤標；沒有標示不代表沒有風險。
 - 判決是挑選的案例，不能推算勝訴率；個案事實不同，大多未查後續是否上訴或改判。
 - 機關重點依中央法規整理，各機關的內部規定可能更嚴；監辦看程序，不審規格、底價等實質事項。
 - 履約檢核表取自已整理的判決，不是完整的履約義務清單，也不擷取或提醒期限。
 - 逐條對照只看條名和用字，不懂語意，「找不到對應」要人工確認。
-- Word 的頁首頁尾、批註與追蹤修訂作者資訊不列入比對；頁首的範本名稱／版次不會拿來比。
+- Word 的頁首頁尾、批註與追蹤修訂作者資訊不列入比對；PDF 的重複頁首頁尾與獨立頁碼會自動過濾，頁首的範本名稱／版次不會拿來比。
 - 非官方工具，比對結果僅供參考，不是法律意見。範本以[工程會網站](https://www.pcc.gov.tw/content/list?eid=4580)公布的為準。
 
 ## 本機執行
 
-需要 Python 3 與 LibreOffice（用來讀 `.doc`、`.odt`）。合約放在 `contracts/`，不會進版本控制。
+需要 Python 3；讀取 `.doc`、`.odt` 需要 LibreOffice，讀取文字型 `.pdf` 需要 `pdftotext`（poppler）或 Python 套件 `pypdf`。合約放在 `contracts/`，不會進版本控制。
 
 ```bash
 python3 fetch_templates.py   # 下載範本，並重新產生 templates.zip
@@ -51,6 +51,6 @@ python3 test_app.py          # 本機 API 檢查
 
 ## 隱私與執行環境
 
-網頁版的合約不離開瀏覽器，存在 IndexedDB；比對程式由 Pyodide 在瀏覽器裡執行。Pyodide 預設從 jsDelivr 載入（`worker.js` 固定的版本 v314.0.8）。若要完全離線或降低第三方腳本風險，可把同版本的 Pyodide `full` 目錄放到 `vendor/pyodide/`（含 `pyodide.mjs`），`worker.js` 會優先使用本地檔。本機版不上網，不需要 Pyodide。
+網頁版的合約不離開瀏覽器，存在 IndexedDB；比對程式由 Pyodide 在瀏覽器裡執行，加入 `.pdf` 時才按需載入 `pdf.js`（不影響只用 `.docx` 的載入速度）。兩者預設從 jsDelivr 載入固定版本（Pyodide `v314.0.8`、`pdfjs-dist@4.10.38`）。若要完全離線或降低第三方腳本風險，可把同版本的 Pyodide `full` 目錄放到 `vendor/pyodide/`（含 `pyodide.mjs`），並把 `pdfjs-dist` 的 `build/pdf.min.mjs`、`build/pdf.worker.min.mjs`（與可選 `cmaps/`）放到 `vendor/pdfjs/`，程式會優先使用本地檔。本機版不上網，不需要 Pyodide 或 `pdf.js`。
 
 本機版上傳的合約會寫入 `contracts/`；按「移除這份合約」會把檔案移到 `contracts/removed/`，不會刪除；要復原請移回 `contracts/`，要徹底刪除請自行清空該資料夾。

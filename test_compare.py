@@ -584,4 +584,57 @@ assert sum(r["status"] == "修改" for r in long_rows) == 169, collections.Count
 assert any(r["status"] == "相同" and len(r["bj"]) == 2 and "拆段" in r["notes"][0] for r in long_rows)
 assert sum(r["status"] == "新增" for r in long_rows) == 14
 
+# 文字型 PDF 清理（頁首頁尾、頁碼、跨頁斷行合併）與 DOCX vs PDF 跨格式比對
+import tempfile as _tf
+from pathlib import Path as _Path
+from pdf_text import clean_pdf_pages, pdf_text
+
+pdf_pages = [
+    "勞務採購契約範本（114.12.31）\n第一條 付款\n(一)機關於接到廠商提出請款單據後十五工作天內給付契\n約價金，但有爭議者不在此限。\n(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提\n第 1 頁，共 3 頁",
+    "勞務採購契約範本（114.12.31）\n出者應自行補正。\n第二條 保密\n(一)廠商對機密資料應予保密。\n第 2 頁，共 3 頁",
+    "勞務採購契約範本（114.12.31）\n第三條 爭議\n(一)以臺灣臺北地方法院為管轄法院。\n第 3 頁，共 3 頁",
+]
+cleaned_pdf = clean_pdf_pages(pdf_pages)
+docx_src = (
+    "第一條 付款\n"
+    "(一)機關於接到廠商提出請款單據後十五工作天內給付契約價金，但有爭議者不在此限。\n"
+    "(二)廠商應檢附統一發票及驗收紀錄辦理請款，逾期未提出者應自行補正。\n"
+    "第二條 保密\n"
+    "(一)廠商對機密資料應予保密。\n"
+    "第三條 爭議\n"
+    "(一)以臺灣臺北地方法院為管轄法院。\n"
+)
+assert all(r["status"] == "相同" for r in compare(parse(docx_src), parse(cleaned_pdf))), compare(parse(docx_src), parse(cleaned_pdf))
+# 多行頁首／頁尾逐行移除；讀不到文字的頁（含只剩頁首頁碼的掃描頁）要在原位置留下提醒
+pdf_multi = clean_pdf_pages([
+    f"勞務採購契約範本\n案號：A114-001\n第{c}條 條名{c}\n(一)第{c}條的內容應依規定辦理。\n機關名稱\n{n}" if c else f"勞務採購契約範本\n案號：A114-001\n機關名稱\n{n}"
+    for n, c in enumerate(["一", "二", "", "", "三", "四", ""], 1)])
+assert pdf_multi.split("\n") == [
+    "第一條 條名一", "(一)第一條的內容應依規定辦理。", "第二條 條名二", "(一)第二條的內容應依規定辦理。",
+    "【PDF讀取提醒】第3–4頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。",
+    "第三條 條名三", "(一)第三條的內容應依規定辦理。", "第四條 條名四", "(一)第四條的內容應依規定辦理。",
+    "【PDF讀取提醒】第7頁讀不到文字（可能是掃描頁或空白頁），沒有列入比對。"], pdf_multi
+assert any(p["text"].startswith("【PDF讀取提醒】") for p in parse(pdf_multi))
+# pdftotext 要用 -layout，否則空格欄位的段落會被拆散重排
+import pdf_text as _pt
+_old_run, _seen = _pt.subprocess.run, []
+try:
+    _pt.subprocess.run = lambda cmd, **k: (_seen.append(cmd), _pt.subprocess.CompletedProcess(cmd, 0, b"x\x0c", b""))[1]
+    assert _pt._extract_pages_pdftotext(_Path("a.pdf"), "pdftotext") == ["x"] and "-layout" in _seen[0]
+finally:
+    _pt.subprocess.run = _old_run
+try:
+    clean_pdf_pages(["", "   \n"])
+    raise SystemExit("全空白掃描 PDF 沒有被擋下")
+except ValueError as e:
+    assert "掃描圖片" in str(e)
+with _tf.TemporaryDirectory() as _d:
+    bad_pdf = _Path(_d) / "bad.pdf"
+    bad_pdf.write_bytes(b"not a pdf")
+    try:
+        pdf_text(bad_pdf)
+        raise SystemExit("壞掉的 PDF 沒有被擋下")
+    except ValueError:
+        pass
+
 print("ok", dict(collections.Counter(r["status"] for r in rows)))

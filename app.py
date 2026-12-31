@@ -102,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
         raw_name = q.get("name", "")
         name = pathlib.PurePath(raw_name.replace("\\", "/")).name
         if not name or pathlib.PurePath(name).suffix.lower() not in EXTS or name.startswith((".", "~")):
-            raise ValueError("只支援 .docx、.doc、.odt")
+            raise ValueError("只支援 .docx、.doc、.odt、.pdf")
         size = int(self.headers.get("Content-Length", 0))
         if not 0 < size <= MAX_UPLOAD:
             raise ValueError("檔案是空的或超過 50MB")
