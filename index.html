@@ -1035,7 +1035,7 @@ async function upload(files){
   if(err.length)hint(err.join('　'));
 }
 if(WEB){$('about').hidden=false;$('file').accept='.docx';hint('正在載入比對程式與範本，第一次約需十幾秒…')}
-$('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(`${WEB?'從這個瀏覽器移除':'從 contracts/ 移除'}「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`))return;
+$('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!confirm(WEB?`從這個瀏覽器移除「${n}」和它的檢核紀錄？你電腦裡的原始檔不受影響。`:`移除「${n}」並清除它的檢核紀錄？檔案會移到 contracts/removed/，不會刪除；要復原請移回 contracts/。`))return;
   try{await api('/api/remove?name='+encodeURIComponent(n),{method:'POST',headers:{'X-Upload':'1'}});lsDel(checkKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
 $('add').onclick=()=>$('file').click();
 $('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};

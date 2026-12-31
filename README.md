@@ -53,4 +53,4 @@ python3 test_app.py          # 本機 API 檢查
 
 網頁版的合約不離開瀏覽器，存在 IndexedDB；比對程式由 Pyodide 在瀏覽器裡執行。Pyodide 預設從 jsDelivr 載入（`worker.js` 固定的版本 v314.0.8）。若要完全離線或降低第三方腳本風險，可把同版本的 Pyodide `full` 目錄放到 `vendor/pyodide/`（含 `pyodide.mjs`），`worker.js` 會優先使用本地檔。本機版不上網，不需要 Pyodide。
 
-本機版上傳的合約會寫入 `contracts/`；按「移除這份合約」只會刪除 `contracts/` 內的檔案。
+本機版上傳的合約會寫入 `contracts/`；按「移除這份合約」會把檔案移到 `contracts/removed/`，不會刪除；要復原請移回 `contracts/`，要徹底刪除請自行清空該資料夾。

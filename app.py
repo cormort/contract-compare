@@ -87,9 +87,16 @@ class Handler(BaseHTTPRequestHandler):
             target = next((p for p in docs("contracts") if p.name == q.get("name", "")), None)
             if target is None:
                 raise ValueError("找不到合約，請重新整理頁面")
-            target.unlink()
+            # 可能是使用者唯一的一份：移到 contracts/removed/ 而不刪除，同名時加編號避免覆蓋
+            bin_dir = target.parent / "removed"
+            bin_dir.mkdir(exist_ok=True)
+            dest, n = bin_dir / target.name, 1
+            while dest.exists():
+                n += 1
+                dest = bin_dir / f"{target.stem} ({n}){target.suffix}"
+            target.rename(dest)
             (ROOT / "cache" / "contracts" / (target.name + ".docx")).unlink(missing_ok=True)
-            return self.reply(200, {"name": target.name})
+            return self.reply(200, {"name": target.name, "moved": f"contracts/removed/{dest.name}"})
         if path != "/api/upload":
             return self.reply(403, {"error": "forbidden"})
         raw_name = q.get("name", "")

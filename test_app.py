@@ -55,6 +55,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert code == 403, (code, res)
             code, res = request(port, "POST", "/api/remove?name=x.docx", b"", {"X-Upload": "1"})
             assert code == 200 and not (app.ROOT / "contracts" / "x.docx").exists(), (code, res)
+            # 移除只是移到 contracts/removed/，內容不變、不出現在清單；同名再移除一次也不互相覆蓋
+            removed = app.ROOT / "contracts" / "removed"
+            assert (removed / "x.docx").exists() and res["moved"] == "contracts/removed/x.docx", res
+            first = (removed / "x.docx").read_bytes()
+            (app.ROOT / "contracts" / "x.docx").write_bytes(b"second")
+            code, res = request(port, "POST", "/api/remove?name=x.docx", b"", {"X-Upload": "1"})
+            assert code == 200 and (app.ROOT / res["moved"]).read_bytes() == b"second", (code, res)
+            assert (removed / "x.docx").read_bytes() == first and len(list(removed.iterdir())) == 2
+            assert request(port, "GET", "/api/docs")[1]["contracts"] == []
             # 路徑穿越會被縮成檔名，不會寫到 contracts/ 以外
             code, res = request(port, "POST", "/api/upload?name=../evil.docx", docx("第一條 付款\n廠商應於30日內付款。"),
                                 {"Content-Type": "application/octet-stream", "X-Upload": "1"})
