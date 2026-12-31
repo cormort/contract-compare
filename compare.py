@@ -1658,6 +1658,172 @@ def best_template(con, templates):
     return name, max(best_exact, best_cos), best_exact, best_cos
 
 
+KEY_TERM_RULES = [
+    ("履約期限", re.compile(r"履約期限|工作期限|完工期限|契約期間|交付期限|決標日|簽約日"), re.compile(r"期限|期間"), set("日天時週周季月年")),
+    ("付款期限", re.compile(r"付款|請款單據|給付.{0,8}價金|撥付"), re.compile(r"給付條件|付款|價金"), set("日天時週周月")),
+    ("驗收與複驗", re.compile(r"驗收|初驗|複驗|限期改善|改正期限"), re.compile(r"驗收|審查"), set("日天時次")),
+    ("逾期違約金", re.compile(r"逾期違約金|按日計罰|懲罰性違約金|遲延.{0,6}違約金"), re.compile(r"遲延|逾期|罰"), set("‰%元倍")),
+    ("違約金上限", re.compile(r"違約金.{0,16}上限|上限.{0,16}違約金|以契約價金總額.{0,12}為上限"), re.compile(r"遲延|逾期|罰"), set("%‰元")),
+    ("保證金", re.compile(r"履約保證金|保固保證金|押標金|預付款還款保證"), re.compile(r"保證金"), set("%‰元日天時")),
+    ("保固期間", re.compile(r"保固期|保固年限|免費保固"), re.compile(r"保固"), set("年月日天時")),
+    ("責任上限與保密", re.compile(r"損害賠償.{0,16}上限|賠償責任.{0,12}以.{0,12}為限|總額為上限|保密.{0,12}(?:年|月|日|天)|終止後.{0,12}保密"), re.compile(r"責任|賠償|保密"), set("%倍年月日天元")),
+]
+
+EXT_DOC_RULES = [
+    ("需求說明書／規格書", re.compile(r"需求說明書|需求規範書|工作說明書|服務說明書|規格書|規格表|技術規範|補充規範|採購規範|功能規格")),
+    ("服務建議書／工作計畫書", re.compile(r"服務建議書|企劃書|工作計畫書|專案管理計畫書|執行計畫書|服務計畫書")),
+    ("招標／投標文件", re.compile(r"招標須知|投標須知|補充投標須知|招標文件|評選須知|決標紀錄")),
+    ("契約附件／附表／附錄", re.compile(r"詳如?附件|依附件|本契約附件|契約附件|各附件|附件[一二三四五六七八九十\d]|附表[一二三四五六七八九十\d]*|附錄[一二三四五六七八九十\d]*")),
+    ("機關規範／作業要點", re.compile(r"施工規範|作業要點|品質管理作業要點|資[訊通]安全.{0,8}(?:規範|規定|要點|管理)|管理要點|作業規範")),
+]
+
+
+def _is_pdf_note(s):
+    return bool(s) and s.startswith("【PDF讀取提醒】")
+
+
+def unfilled_fields(b, rows):
+    """盤點合約中仍留白或整組未勾選的欄位（即使與範本相同也會抓出），並於對應 row 標記 unfilled。"""
+    by_row = {}
+    clean_m = {}
+    for idx, r in enumerate(rows):
+        pb = _joined(b, r["bj"])
+        if not pb or _is_pdf_note(r["b"]):
+            continue
+        cm = NOTE_RE.sub("", pb["m"])
+        clean_m[idx] = cm
+        kinds = []
+        if B in cm:
+            kinds.append("尚有空白欄位")
+        if cm.count("□") >= 2 and "■" not in cm:
+            kinds.append("多選項目均未勾選")
+        if kinds:
+            r["unfilled"] = list(kinds)
+            by_row[idx] = {"row": idx, "sec": r["sec"], "lb": r["lb"], "kinds": list(kinds), "text": r["b"][:90]}
+
+    # 相鄰段落組成的勾選群組（例如連續多項 □(1)... □(2)... 均未勾選）
+    i = 0
+    while i < len(rows):
+        if i not in clean_m or not clean_m[i].startswith(("□", "■")):
+            i += 1
+            continue
+        sec = rows[i]["sec"]
+        grp = []
+        j = i
+        while j < len(rows):
+            if rows[j]["sec"] != sec:
+                break
+            if j not in clean_m:
+                if not rows[j]["bj"]:  # 範本刪除列不中斷合約相鄰勾選群組
+                    j += 1
+                    continue
+                break
+            if not clean_m[j].startswith(("□", "■")):
+                break
+            grp.append(j)
+            j += 1
+        if len(grp) >= 2 and not any("■" in clean_m[k] for k in grp):
+            reason = f"連續 {len(grp)} 個勾選項目均未勾選"
+            for k in grp:
+                rows[k].setdefault("unfilled", [])
+                if reason not in rows[k]["unfilled"]:
+                    rows[k]["unfilled"].append(reason)
+            first = grp[0]
+            if first in by_row:
+                if reason not in by_row[first]["kinds"]:
+                    by_row[first]["kinds"].append(reason)
+                by_row[first]["rows"] = grp
+            else:
+                by_row[first] = {"row": first, "sec": sec, "lb": rows[first]["lb"],
+                                 "kinds": [reason], "text": rows[first]["b"][:90], "rows": grp}
+        i = j
+    return [by_row[k] for k in sorted(by_row)]
+
+
+def _fmt_term_amounts(m, units, fallback_note=False):
+    if not m:
+        return []
+    clean = NOTE_RE.sub("", m)
+    amts = [n for n in _amounts(clean) if _unit_match(n, units)]
+    vals = []
+    if fallback_note and B in clean:
+        for d, _ in _note_defaults(m):
+            if _unit_match(d, units):
+                s = f"預設 {_amount_text(d[0])}{d[1]}"
+                if s not in vals:
+                    vals.append(s)
+    for n in amts:
+        s = f"{_amount_text(n[0])}{n[1]}"
+        if s not in vals:
+            vals.append(s)
+    return vals
+
+
+def _has_unit_blank(m, units):
+    if not m:
+        return False
+    clean = NOTE_RE.sub("", m)
+    if B not in clean:
+        return False
+    return any(u and u[-1] in units for u in _fill_units(clean))
+
+
+def key_numbers(a, b, rows):
+    """抽出關鍵商業數字與期限（範本 vs 合約對照），每類依風險優先度保留精簡清單。"""
+    buckets = collections.defaultdict(list)
+    for idx, r in enumerate(rows):
+        if _is_pdf_note(r["a"]) or _is_pdf_note(r["b"]):
+            continue
+        pa, pb = _joined(a, r["ai"]), _joined(b, r["bj"])
+        ma, mb = (pa["m"] if pa else ""), (pb["m"] if pb else "")
+        probe = (mb or ma).replace(B, "")
+        if not probe:
+            continue
+        for cat, pat, sec_re, units in KEY_TERM_RULES:
+            if not pat.search(probe):
+                continue
+            a_vals = _fmt_term_amounts(ma, units, fallback_note=True)
+            b_vals = _fmt_term_amounts(mb, units, fallback_note=False)
+            b_blank = _has_unit_blank(mb, units)
+            # 避免純上限條文重複出現在「逾期違約金」
+            if cat == "逾期違約金" and ("上限" in probe or "為限" in probe):
+                has_rate = any(v.endswith(("‰", "元", "倍")) for v in a_vals + b_vals)
+                if not has_rate:
+                    continue
+            if not a_vals and not b_vals and not b_blank:
+                continue
+            jd = r.get("judge", [])
+            sec_boost = 40 if sec_re.search(r["sec"]) else 0
+            prio = sec_boost + (100 if any(x[0] == "不利" for x in jd) else 0) + (50 if b_blank else 0) + (30 if a_vals != b_vals else 0) + (10 if jd else 0)
+            buckets[cat].append((prio, idx, {
+                "cat": cat, "row": idx, "sec": r["sec"], "lb": r["lb"] or r["la"],
+                "a_vals": a_vals, "b_vals": b_vals, "blank": b_blank,
+                "status": r["status"], "judge": jd, "snippet": (r["b"] or r["a"])[:90],
+            }))
+    out = []
+    for cat, _, _, _ in KEY_TERM_RULES:
+        picked = sorted(buckets.get(cat, []), key=lambda x: (-x[0], x[1]))[:6]
+        picked.sort(key=lambda x: x[1])
+        out.extend(item for _, _, item in picked)
+    return out
+
+
+def external_refs(b, rows):
+    """盤點主契約指向附件、需求說明書、服務建議書等外部文件的條文位置。"""
+    hits = {doc: [] for doc, _ in EXT_DOC_RULES}
+    for idx, r in enumerate(rows):
+        pb = _joined(b, r["bj"])
+        if not pb or _is_pdf_note(r["b"]):
+            continue
+        m = pb["m"].replace(B, "")
+        for doc, pat in EXT_DOC_RULES:
+            if pat.search(m):
+                hits[doc].append(idx)
+    out = [{"doc": doc, "count": len(idxs), "rows": idxs} for doc, idxs in hits.items() if idxs]
+    out.sort(key=lambda x: -x["count"])
+    return out
+
+
 def report(a, b, cases=None, agency=None, disputes=None):
     cases_list = _get_cases() if cases is None else cases
     agency_list = _get_agency() if agency is None else agency
@@ -1679,5 +1845,8 @@ def report(a, b, cases=None, agency=None, disputes=None):
             r["judge"] = jd
     return {"score": score, "rows": rows, "sections": sections(a, b, sec_pair=sec_pair), "risks": risks(a, b, rows),
             "structure": structure(a, b, sec_pair=sec_pair),
+            "unfilled": unfilled_fields(b, rows),
+            "key_terms": key_numbers(a, b, rows),
+            "external_refs": external_refs(b, rows),
             "cases": [{k: c[k] for k in ("reason", "tip", "refs", "checks")} for c in cases_list],
             "agency": [{k: c[k] for k in ("unit", "title", "look", "prep", "refs")} | {"clause": bool(c["pat"])} for c in agency_list]}
