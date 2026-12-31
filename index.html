@@ -1177,7 +1177,7 @@ async function refresh(pick){
   const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
   // 選定的原始版記在這個瀏覽器；檔案已不在就回到自動
   $('a').value=lsGet('base')||'auto';if(!$('a').value)$('a').value='auto';
-  if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];structure={};unfilled=[];keyTerms=[];extRefs=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
+  if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];structure={};unfilled=[];keyTerms=[];extRefs=[];hiddenSecs=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
   await suggest();
 }
 async function suggest(){
@@ -1198,7 +1198,7 @@ const pdfWarn=(R=rows)=>{const at=k=>R.map(r=>r[k]).filter(isPdfNote).map(t=>t.r
   return [['b','合約'],['a','原始版']].map(([k,n])=>at(k)&&` 注意：${n} PDF 的${at(k)}讀不到文字（可能是掃描頁或空白頁），沒有列入比對；這些頁的條文會顯示成${k=='b'?'刪除':'新增'}，請對照原檔。`).join('')};
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
-  if(baseWeak){rows=[];secs=[];risk=[];cases=[];agency=[];structure={};unfilled=[];keyTerms=[];extRefs=[];
+  if(baseWeak){rows=[];secs=[];risk=[];cases=[];agency=[];structure={};unfilled=[];keyTerms=[];extRefs=[];hiddenSecs=[];
     $('bar').hidden=true;hint(msg);$('out').replaceChildren(weakState(a.replace(/^.*\//,'').replace(/\.\w+$/,'')));return}
   hint(msg+' 比對中…');
   try{const r=await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);if(my!=seq)return;
@@ -1208,7 +1208,7 @@ async function run(msg=''){
     low=r.score<.4;if(!KEEP.includes(mode))mode=low?'sec':'para';
     hiddenSecs=r.hidden_sections||[];const hid=r.hidden_template?` 合約沒有納入範本的${hiddenSecs.slice(0,4).map(x=>`「${x}」`).join('')}${hiddenSecs.length>4?`等 ${hiddenSecs.length} 份`:''}（共 ${r.hidden_template} 段），未逐段列出。`:'';
     hint(msg+(low?(KEEP.includes(mode)?' 這份合約與原始版差很多，兩邊條文多半無法逐段配對，請對照原文。':' 這份合約與原始版差很多，先用逐條對照；配對只看條名與用字，請人工確認。'):'')+hid+pdfWarn());bar();draw()}
-  catch(e){if(my==seq){rows=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
+  catch(e){if(my==seq){rows=[];hiddenSecs=[];$('bar').hidden=true;$('out').replaceChildren();hint(e.message)}}
 }
 function tabBadge(v){
   if(v=='case'){const n=rows.filter(warned).length;return n?String(n):''}
@@ -1831,8 +1831,8 @@ function exportCsv(){
   if(redactOn)hint(`已匯出 CSV。${REDACT_NOTE}。`);
 }
 function buildBrief(ctx){
-  const C=ctx||{contractName:$('b').selectedOptions[0]?.textContent||$('b').value,baseName:baseLabel(),low,rows,secs,risk,cases,agency,structure,unfilled,keyTerms,extRefs};
-  const R=C.rows||[],S=C.secs||[],K=C.risk||[],CS=C.cases||[],AG=C.agency||[],ST=C.structure||{},UF=C.unfilled||[],KT=C.keyTerms||[],ER=C.extRefs||[];
+  const C=ctx||{contractName:$('b').selectedOptions[0]?.textContent||$('b').value,baseName:baseLabel(),low,rows,secs,risk,cases,agency,structure,unfilled,keyTerms,extRefs,hiddenSecs};
+  const R=C.rows||[],S=C.secs||[],K=C.risk||[],CS=C.cases||[],AG=C.agency||[],ST=C.structure||{},UF=C.unfilled||[],KT=C.keyTerms||[],ER=C.extRefs||[],HS=C.hiddenSecs||[];
   const realR=R.filter(r=>!isPdfNote(r.a)&&!isPdfNote(r.b));
   const cnt=k=>realR.filter(r=>r.status==k).length, badCnt=realR.filter(r=>(r.judge||[]).some(j=>j[0]=='不利')).length, warnCnt=realR.filter(r=>r.cases&&r.cases.length).length, rlCnt=realR.filter(hasRedline).length;
   const out=[
@@ -1852,7 +1852,7 @@ function buildBrief(ctx){
   if(redactOn)out.push(`- **去識別化**：${REDACT_NOTE}。比率與期限保留供審約判斷。`);
   const warn=pdfWarn(R);
   if(warn)out.push(`- **${warn.trim()}** 不可據此認定條文遭刪除或新增。`);
-  if(hiddenSecs.length)out.push(`- 合約整份沒有納入、未逐段列出：${hiddenSecs.join('、')}`);
+  if(HS.length)out.push(`- 合約整份沒有納入、未逐段列出：${HS.join('、')}`);
   if(C.low)out.push('- **注意**：本合約與範本差異極大，屬自擬或大幅改寫契約，以下不逐段列出範本刪除條文，請重點檢視缺失條文與風險類別。');
 
   const rlHit=realR.filter(hasRedline);

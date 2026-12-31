@@ -186,8 +186,8 @@ with zipfile.ZipFile(buf, "w") as z:
 assert odt_text(buf.getvalue()) == "第一條 履約\n項目一\n項目二\n甲\t乙\n丙", repr(odt_text(buf.getvalue()))
 H = ('<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>%s</office:text></office:body></office:document-content>')
 buf = io.BytesIO()
-with zipfile.ZipFile(buf, "w") as z:  # 標題照順序、相同段落不合併、不讀修訂前的舊文字、註腳放最後
-    z.writestr("content.xml", H % ("<text:tracked-changes><text:p>舊文字</text:p></text:tracked-changes><text:h>第一條 付款</text:h><text:p>甲<text:note text:note-class='footnote'><text:note-body><text:p>註</text:p></text:note-body></text:note>乙</text:p>"
+with zipfile.ZipFile(buf, "w") as z:  # 標題照順序、相同段落不合併、不讀修訂前的舊文字與舊註腳、註腳放最後
+    z.writestr("content.xml", H % ("<text:tracked-changes><text:p>舊文字<text:note text:note-class='footnote'><text:note-body><text:p>舊註</text:p></text:note-body></text:note></text:p></text:tracked-changes><text:h>第一條 付款</text:h><text:p>甲<text:note text:note-class='footnote'><text:note-body><text:p>註</text:p></text:note-body></text:note>乙</text:p>"
                                    "<text:h>第二條 保固</text:h><text:p>＿元</text:p><text:p>＿元</text:p>"))
 assert odt_text(buf.getvalue()) == "第一條 付款\n甲乙\n第二條 保固\n＿元\n＿元\n【註腳】\n註", repr(odt_text(buf.getvalue()))
 # 範本自帶的使用說明、附表在合約沒有納入時不列為差異

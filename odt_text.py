@@ -33,16 +33,20 @@ def _text(el, parts):
             parts.append(c.tail)
 
 
-def _walk(el, lines):
-    """依文件順序輸出段落與標題（含清單、表格、區段、文字方塊裡的）。"""
+def _walk(el, lines, notes=None):
+    """依文件順序輸出段落與標題（含清單、表格、區段、文字方塊裡的）；略過修訂紀錄與批註。"""
     for c in el:
+        if c.tag == T + "note":
+            if notes is not None:
+                notes.append(c)
+            continue
         if c.tag in SKIP:
             continue
         if c.tag in (T + "p", T + "h"):
             parts = []
             _text(c, parts)
             lines.append("".join(parts))
-        _walk(c, lines)
+        _walk(c, lines, notes)
 
 
 def odt_text(data):
@@ -60,11 +64,11 @@ def odt_text(data):
     body = root.find(O + "body")
     if body is None:
         raise ValueError("檔案損壞、有密碼，或不是真正的 .odt")
-    lines = []
-    _walk(body, lines)
+    lines, found_notes = [], []
+    _walk(body, lines, found_notes)
     for kind, title in (("footnote", "【註腳】"), ("endnote", "【尾註】")):
         notes = []
-        for note in body.iter(T + "note"):
+        for note in found_notes:
             if note.get(T + "note-class", "footnote") == kind:
                 _walk(note, notes)
         notes = [x for x in notes if x.strip()]
