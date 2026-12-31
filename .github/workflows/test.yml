@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: "20"
       - name: Python syntax
-        run: python3 -m py_compile compare.py app.py docx_text.py pdf_text.py fetch_templates.py test_compare.py test_app.py
+        run: python3 -m py_compile compare.py app.py docx_text.py odt_text.py pdf_text.py fetch_templates.py fetch_vendor.py test_compare.py test_app.py
       - name: Self checks
         run: |
           python3 test_compare.py

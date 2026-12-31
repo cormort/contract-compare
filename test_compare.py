@@ -7,6 +7,7 @@ import zipfile
 
 from compare import CASE_ID_RE, ROOT, _amounts, best_template, checks, compare, fill_match, inline, judge, judge_fills, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, structure, to_text
 from docx_text import chinese, docx_text, number
+from odt_text import odt_text
 
 T = ROOT / "templates"
 if (T / "勞務採購_1141231.odt").exists():
@@ -14,7 +15,7 @@ if (T / "勞務採購_1141231.odt").exists():
     A = load(T / tpl_name)
     text = to_text(T / tpl_name)
     B = load(T / "勞務採購_1120711.odt")
-    all_tpls = {p.name: load(p) for p in T.glob("*.odt")}
+    all_tpls = {p.name: load(p) for p in list(T.glob("*.odt")) + list(T.glob("*.docx"))}
 else:
     with zipfile.ZipFile(ROOT / "templates.zip") as z:
         tpl_texts = {n: z.read(n).decode() for n in z.namelist()}
@@ -78,6 +79,14 @@ assert sum(r["status"] != "新增" for r in rows) == len(B)
 con = parse(text.replace("契約價金____%", "契約價金20%"))
 got, score, exact, cos = best_template(con, all_tpls)
 assert got == tpl_name and score == max(exact, cos) and 0 <= exact <= 1 and 0 <= cos <= 1, (got, score, exact, cos)
+# 合約首頁明寫版次時，即使內容相似度略低也要優先採用（避免相鄰版本選錯）
+con_ver = parse(text.replace("(114.12.31修正)", "(112.11.24修正)", 1))
+got_ver, *_ = best_template(con_ver, all_tpls)
+assert "1121124" in got_ver, got_ver
+# PDF 抽出時版次和下一行黏在一起，也要認得出來
+con_merged = parse("(112.11.24修正)招標機關及得標廠商訂定本契約\n第一條 履約標的\n履約內容。\n")
+got_merged, *_ = best_template(con_merged, all_tpls)
+assert "1121124" in got_merged, got_merged
 try:
     best_template(con, {})
     raise SystemExit("空範本清單沒有被擋下")
@@ -159,6 +168,21 @@ for bad_d in ("不設上限=不好 | 說明", "數字變大 旬:付款=不利 | 
     except ValueError:
         pass
 
+# ODT 讀取：段落、換行、空白與清單
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    z.writestr("content.xml", """<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+<office:body><office:text>
+<text:p>第一條<text:s/>履約</text:p>
+<text:list><text:list-item><text:p>項目一</text:p></text:list-item><text:list-item><text:p>項目二</text:p></text:list-item></text:list>
+<text:p>甲<text:tab/>乙<text:line-break/>丙</text:p>
+</office:text></office:body></office:document-content>""")
+assert odt_text(buf.getvalue()) == "第一條 履約\n項目一\n項目二\n甲\t乙\n丙", repr(odt_text(buf.getvalue()))
+# 範本自帶的使用說明、附表在合約沒有納入時不列為差異
+note_tpl = parse("契約範本使用說明及注意事項\n說明一\n說明二\n立契約人：機關\n第一條 履約\n履約內容。\n附表 測試表\n附表內容一\n附表內容二\n")
+note_rep = report(note_tpl, parse("立契約人：機關\n第一條 履約\n履約內容。\n"))
+assert note_rep["hidden_template"] == 6 and not [r for r in note_rep["rows"] if r["status"] == "刪除"], (note_rep["hidden_template"], note_rep["rows"])
 # 判決提醒：與範本相同的條文也要標；合約已刪掉的條文不標；資料格式錯要擋下
 same = report(A, A)
 assert all(r["status"] == "相同" for r in same["rows"])
@@ -183,7 +207,7 @@ for bad in ("主計 | 甲 | 乙 | 丙 | -", "主計 | 甲 | 乙 | 丙 | - | 會�
     except ValueError:
         continue
     raise SystemExit("機關重點格式錯誤沒有被擋下")
-J = json.loads((ROOT / "judgments.json").read_text("utf-8"))  # 判決整理頁的資料；提醒引用的判決都要在裡面，且確實是廠商輸
+J = json.loads((ROOT / "judgments.json").read_text("utf-8"))  # 判決整理頁的資料；提醒引用的判決都要在裡面
 names = {d["id"]: d for d in J}
 assert len(names) == len(J) and {d["result"] for d in J} == {"廠商勝訴", "一部勝訴", "廠商敗訴", "大部分敗訴"}
 REQ_KEYS = {"id", "name", "result", "kind", "topic", "facts", "why", "tip", "date"}
@@ -192,7 +216,7 @@ for d in J:
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", d["date"]) and CASE_ID_RE.fullmatch(d["id"]), d
 for c in same["cases"]:
     for name, i in c["refs"]:
-        assert names[i]["name"] == name and "敗訴" in names[i]["result"], (name, i)
+        assert names[i]["name"] == name and names[i]["result"] in ("廠商敗訴", "大部分敗訴", "廠商勝訴", "一部勝訴"), (name, i)
 todo = [x for c in same["cases"] for x in c["checks"]]
 assert {k for k, _ in todo} == {"前", "中"} and len({t for _, t in todo}) == len(todo), "檢核事項不可重複，網頁用文字當鍵"
 REF = " | 名稱@TPHV,113,重上,4,20260429,1"

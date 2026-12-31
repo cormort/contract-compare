@@ -1,5 +1,5 @@
 // 網頁版後端：在瀏覽器裡用 Pyodide 跑同一套 Python。合約只存這個瀏覽器的 IndexedDB，不會送出。
-// 預設從 jsDelivr 載入；若要完全自託管，把 Pyodide 放到 vendor/pyodide/ 就會優先使用（見 README）。
+// 預設用站內 vendor/pyodide/；只有 vendor 不存在時才回退到 jsDelivr（見 README／fetch_vendor.py）。
 const queue = [];
 self.onmessage = e => queue.push(e);
 const CDN = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs';
@@ -25,9 +25,9 @@ const store = async (mode, fn) => {
 let ready;
 const init = () => ready || (ready = (async () => {
   const get = async f => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw Error(`讀不到 ${f}`); return r; };
-  const [py, a, b, d, c, e, zip] = await Promise.all([loadPyodide(),
-    get('docx_text.py').then(r => r.text()), get('compare.py').then(r => r.text()), get('disputes.txt').then(r => r.text()), get('cases.txt').then(r => r.text()), get('agency.txt').then(r => r.text()), get('templates.zip').then(r => r.arrayBuffer())]);
-  py.FS.writeFile('docx_text.py', a); py.FS.writeFile('compare.py', b); py.FS.writeFile('disputes.txt', d); py.FS.writeFile('cases.txt', c); py.FS.writeFile('agency.txt', e);
+  const [py, a, o, b, d, c, e, zip] = await Promise.all([loadPyodide(),
+    get('docx_text.py').then(r => r.text()), get('odt_text.py').then(r => r.text()), get('compare.py').then(r => r.text()), get('disputes.txt').then(r => r.text()), get('cases.txt').then(r => r.text()), get('agency.txt').then(r => r.text()), get('templates.zip').then(r => r.arrayBuffer())]);
+  py.FS.writeFile('docx_text.py', a); py.FS.writeFile('odt_text.py', o); py.FS.writeFile('compare.py', b); py.FS.writeFile('disputes.txt', d); py.FS.writeFile('cases.txt', c); py.FS.writeFile('agency.txt', e);
   py.FS.writeFile('pdf_text.py', 'def pdf_text(p): raise ValueError("PDF 由瀏覽器直接讀取")\n');
   py.FS.writeFile('templates.zip', new Uint8Array(zip));
   py.runPython(`
@@ -92,6 +92,7 @@ def put(name, text):
 
 def drop(name):
     texts.pop("contracts/" + name, None)
+    paras.cache_clear()  # 移除後不要把合約文字留在記憶體快取
 `);
   // 快取 PyProxy，避免每次呼叫 py.globals.get() 洩漏記憶體
   const fns = Object.fromEntries(['call', 'check_name', 'add', 'add_text', 'put', 'drop'].map(n => [n, py.globals.get(n)]));

@@ -202,7 +202,7 @@ async function loadPdfjs() {
     return { pdfjs, cMapUrl: `${base}cmaps/` };
   })().catch(e => {
     pdfjsPromise = null;
-    throw new Error('PDF 讀取程式載入失敗，請確認網路可連到 cdn.jsdelivr.net 後重試。');
+    throw new Error('PDF 讀取程式載入失敗，請確認 vendor/pdfjs 檔案完整，或網路可連到 cdn.jsdelivr.net 後重試。');
   });
   return pdfjsPromise;
 }
