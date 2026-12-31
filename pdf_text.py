@@ -19,6 +19,12 @@ LABEL_START_RE = re.compile(
     r"【\d+】|"
     r"(?:附件|附錄|附表))"
 )
+# 引用的條號、附件剛好換行到行首（「…依採購法／第101條規定辦理」）是接續前一行，不是條名
+REF_CONT_RE = re.compile(
+    r"^\s*(?:第\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]+\s*條(?:\s*之\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]+)?|"
+    r"(?:附件|附錄|附表)\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]*)"
+    r"\s*(?:第\s*[零一二三四五六七八九十百壹貳參肆伍陸柒捌玖拾\d]+\s*[項款目]|規定(?!事項)|所[定列稱載]|[及與或等、，,。；;）)]|辦理|約定(?!事項)|但書)"
+)
 PAGE_NUM_RE = re.compile(
     r"^(?:第\s*\d+\s*頁(?:\s*[,，/／]\s*共\s*\d+\s*頁)?|"
     r"共\s*\d+\s*頁\s*[,，/／]?\s*第\s*\d+\s*頁|"
@@ -32,6 +38,11 @@ PURE_NUM_RE = re.compile(r"^\d{1,4}$")
 END_PUNCT_RE = re.compile(r"[。：:;；！？!?]$")
 MAX_EDGE_LINES = 5
 HEADER_STRIP_RE = re.compile(r"[\s\d零一二三四五六七八九十百]+")
+
+
+def _starts_label(line, prev_open):
+    """這一行是否另起一段；prev_open 表示前一行寫滿且句子未完。"""
+    return bool(LABEL_START_RE.match(line)) and not (prev_open and REF_CONT_RE.match(line))
 
 
 def _is_cjk(ch):
@@ -111,16 +122,15 @@ def clean_pdf_pages(pages):
         wrap_w = max(24, int(max_w * 0.78))
         prev = None
         for idx, line in enumerate(lines):
-            starts_label = bool(LABEL_START_RE.match(line))
             if idx == 0:
-                if prev_page_open and paras and not starts_label:
+                if prev_page_open and paras and not _starts_label(line, True):
                     paras[-1] = join_text(paras[-1], line)
                 else:
                     paras.append(line)
             else:
                 prev_w = _display_width(prev)
                 prev_open = not END_PUNCT_RE.search(prev)
-                if not starts_label and prev_w >= wrap_w and (prev_open or prev_w >= max(24, int(max_w * 0.9))):
+                if not _starts_label(line, prev_open and prev_w >= wrap_w) and prev_w >= wrap_w and (prev_open or prev_w >= max(24, int(max_w * 0.9))):
                     paras[-1] = join_text(paras[-1], line)
                 else:
                     paras.append(line)
@@ -157,7 +167,7 @@ def _extract_pages_python(path):
             continue
         try:
             reader = mod.PdfReader(str(path))
-            if getattr(reader, "is_encrypted", False):
+            if getattr(reader, "is_encrypted", False) and not reader.decrypt(""):  # 只限制列印／複製的不用密碼
                 raise ValueError("這份 PDF 有密碼保護，請先解除密碼後再加入")
             return [page.extract_text() or "" for page in reader.pages]
         except ValueError:

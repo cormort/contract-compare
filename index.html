@@ -774,7 +774,8 @@ async function suggest(){
   }catch(e){if(my==seq)hint(e.message)}
 }
 // PDF 有讀不到文字的頁時，提醒寫在合約文字裡（pdf_text），這裡挑出來放到最上面
-const pdfWarn=()=>{const at=k=>rows.map(r=>r[k]).filter(t=>t.startsWith('【PDF讀取提醒】')).map(t=>t.replace('【PDF讀取提醒】','').split('讀不到')[0].trim()).join('、');
+const isPdfNote=t=>t.startsWith('【PDF讀取提醒】');
+const pdfWarn=(R=rows)=>{const at=k=>R.map(r=>r[k]).filter(isPdfNote).map(t=>t.replace('【PDF讀取提醒】','').split('讀不到')[0].trim()).join('、');
   return [['b','合約'],['a','原始版']].map(([k,n])=>at(k)&&` 注意：${n} PDF 的${at(k)}讀不到文字（可能是掃描頁或空白頁），沒有列入比對；這些頁的條文會顯示成${k=='b'?'刪除':'新增'}，請對照原檔。`).join('')};
 async function run(msg=''){
   const my=++seq,a=base,b=$('b').value;if(!a||!b)return;
@@ -1051,6 +1052,8 @@ function buildAiBrief(ctx){
     `- 原始版（基準）：${C.baseName||'未指定'}`,
     `- 差異統計：修改 ${cnt('修改')}、新增 ${cnt('新增')}、刪除 ${cnt('刪除')}、移動 ${cnt('移動')}、填空 ${cnt('填空')}（字典標「可能不利」${badCnt} 處、命中判決提醒 ${warnCnt} 段）`,
   ];
+  const warn=pdfWarn(R);
+  if(warn)out.push(`- **${warn.trim()}** 不可據此認定條文遭刪除或新增。`);
   if(C.low)out.push('- **注意**：本合約與範本差異極大，屬自擬或大幅改寫契約，以下不逐段列出範本刪除條文，請重點檢視缺失條文與風險類別。');
 
   const stItems=[];
@@ -1076,9 +1079,9 @@ function buildAiBrief(ctx){
 
   const riskIdx=new Set(K.flatMap(k=>k.rows));
   const fillNotable=r=>(r.judge&&r.judge.length)||(r.notes||[]).some(n=>/^(?:勾選|取消勾選|新增選項|移除選項|重複)/.test(n));
-  const picked=R.map((r,idx)=>({r,idx})).filter(({r})=>
+  const picked=R.map((r,idx)=>({r,idx})).filter(({r})=>!isPdfNote(r.a)&&!isPdfNote(r.b)&&(
     r.status=='修改'||r.status=='新增'||r.status=='移動'||(r.status=='刪除'&&!C.low)||(r.status=='填空'&&fillNotable(r))
-  );
+  ));
   const MAX_AI_ROWS=120;
   let shown=picked, omitted=0;
   if(picked.length>MAX_AI_ROWS){
@@ -1123,7 +1126,7 @@ function downloadAiBrief(){
   const md=buildAiBrief();
   const a=el('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));
   a.download=($('b').selectedOptions[0]?.textContent||'contract')+'_AI審約摘要.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  hint(`已下載 AI 審約摘要（約 ${md.length.toLocaleString()} 字），可直接附加或貼到 AI 工具協助審約。`);
+  hint(`已下載 AI 審約摘要（約 ${md.length.toLocaleString()} 字），可直接附加或貼到 AI 工具協助審約。`+pdfWarn());
 }
 async function copyAiBrief(btn){
   const md=buildAiBrief();
@@ -1133,7 +1136,7 @@ async function copyAiBrief(btn){
     try{const t=el('textarea');t.value=md;t.style.cssText='position:fixed;opacity:0';document.body.append(t);t.select();ok=document.execCommand('copy');t.remove()}catch{}
   }
   if(!ok)return downloadAiBrief();
-  hint(`已複製 AI 審約摘要（約 ${md.length.toLocaleString()} 字），可直接貼到 AI 工具請它協助審約與擬釋疑。`);
+  hint(`已複製 AI 審約摘要（約 ${md.length.toLocaleString()} 字），可直接貼到 AI 工具請它協助審約與擬釋疑。`+pdfWarn());
   if(btn){const prev=btn.textContent;btn.textContent='已複製 ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent=prev},1800)}
 }
 async function upload(files){
