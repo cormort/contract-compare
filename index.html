@@ -1108,8 +1108,8 @@ function extractPartyNames(R=rows){
 }
 function redactText(text,R=rows){
   if(!redactOn||!text)return text;
-  // 全形英數與數字間的全形逗號先轉半形，其餘標點保留原樣
-  let s=String(text).replace(/[０-９Ａ-Ｚａ-ｚ＠－＃]/g,c=>nfkc(c)).replace(/(\d)[，](?=\d{3})/g,'$1,').replace(/(\d)．(?=\d)/g,'$1.');
+  // 全形英數與符號（＠－＃＆）及數字間的全形逗號先轉半形，其餘標點保留原樣
+  let s=String(text).replace(/[０-９Ａ-Ｚａ-ｚ＠－＃＆]/g,c=>nfkc(c)).replace(/(\d)[，](?=\d{3})/g,'$1,').replace(/(\d)．(?=\d)/g,'$1.');
   for(const nm of [...new Set([...customNames(),...extractPartyNames(R)])].sort((a,b)=>b.length-a.length))s=s.split(nm).join('[已遮名稱]');
   const cn='零〇一二三四五六七八九十百千萬億壹貳參肆伍陸柒捌玖拾佰仟兩';
   s=s.replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[Email]')

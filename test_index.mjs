@@ -49,6 +49,8 @@ test('去識別化遮蔽各種寫法的名稱', () => {
   }
   const R = [row('附件', '代表人：王小明'), row('附件', '聯絡人：陳大文電話：02-23456789'), row('第八條', '由王小明與陳大文負責')];
   for (const r of R) assert.doesNotMatch(page.redactText(r.b, R), /王小明|陳大文/);
+  const R2 = [row('前言', '乙方：Ａ＆Ｂ科技股份有限公司'), row('第三條', '由Ａ＆Ｂ科技股份有限公司負責')];
+  for (const r of R2) assert.doesNotMatch(page.redactText(r.b, R2), /Ａ|Ｂ|A&B|科技/);
   page.store['contract-compare:redact-names'] = '範驗、小測';
   assert.doesNotMatch(page.redactText('範驗與小測辦理', []), /範驗|小測/);
 });
