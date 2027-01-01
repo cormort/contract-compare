@@ -7,11 +7,14 @@
 import base64
 import os
 import pathlib
+import re
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
+from compare import to_text
 from docx_text import docx_text
 from odt_text import odt_text
 
@@ -46,6 +49,42 @@ FILES = {
     "資訊服務採購": {"1131226": 1735266644485, "1121123": 1735179039544, "1120711": 1735179018076},
     "資訊雲端服務採購": {"1141230": 1767059639549, "1130517": 1735127036346},
 }
+
+# 部會自訂的契約範本：「來源_類別_版次」: (官網檔案, 副檔名, 只取這兩個標題之間的內容)。
+# 轉好的文字存成 templates/*.txt；.doc 需要 LibreOffice，templates.zip 已有的就不再下載。
+MINISTRY = {
+    # 農業部採購案沿用工程會範本，自訂的完整契約是補助科技計畫這一份
+    "農業部_科技計畫補助契約_1150722": ("https://www.moa.gov.tw/redirect_files.php?id=60760", ".docx", None),
+    # 「115 年度委託研究計畫投標作業手冊」附錄 8 的契約書，版次是契約自己寫的 114.7.24
+    "衛福部健保署_委託研究計畫_1140724": (
+        "https://www.nhi.gov.tw/ch/dl-91303-f0abd5b9b2a54010867578c7d13c754c-1.docx", ".docx", ("附錄8.", "附錄9.")),
+    # 官網找得到的最新版是 105 年 5 月修訂，只寫到月
+    "交通部公路總局_工程採購_10505": (
+        "https://ws.thb.gov.tw/Download.ashx?u=LzAwMS9VcGxvYWQvT2xkRmlsZS9yZXNvdXJjZS91cGxvYWQvRG93bmxvYWQv"
+        "OGVlMGNjN2EtNDBiZi00M2NmLWFkYWYtYTlkMTk0MGMzYWU2LmRvYw%3D%3D"
+        "&n=5Lqk6YCa6YOo5YWs6Lev57i95bGA5bel56iL5o6h6LO85aWR57SE56%2BE5pysLmRvYw%3D%3D", ".doc", None),
+}
+
+# 官網拒絕自動下載，由人工下載後收錄：第一次把 Word 檔用這個名稱放進 templates/，之後沿用 templates.zip 的文字
+MANUAL = [
+    "經濟部水利署_工程採購_1150203",  # https://www.wra.gov.tw/wralaw/Law_Content.aspx?n=9333&s=10751&sms=9191
+]
+
+
+def ministry_text(url, ext, between):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        data = resp.read()
+    if data[:2] not in (b"PK", b"\xd0\xcf"):
+        raise SystemExit(f"{url}: 下載內容不是 Word 檔")
+    with tempfile.TemporaryDirectory() as tmp:
+        src = pathlib.Path(tmp) / ("in" + ext)
+        src.write_bytes(data)
+        text = to_text(src)
+    if between:  # 目錄也有同樣的標題，取最後一次出現的
+        start, end = ([m.start() for m in re.finditer("(?m)^" + re.escape(x), text)][-1] for x in between)
+        text = text[start:end].split("\n", 1)[1].strip() + "\n"
+    return text
 
 
 def download(num, name):
@@ -95,6 +134,14 @@ if __name__ == "__main__":
                 texts[key] = docx_text(dest.read_bytes())
             else:
                 texts[key] = odt_text(dest.read_bytes())
+    for name, src in MINISTRY.items():
+        key = name + ".txt"
+        texts[key] = old[key] if key in old else ministry_text(*src)
+        (out / key).write_text(texts[key], "utf-8")
+    for key in (name + ".txt" for name in MANUAL):
+        if key in old:
+            texts[key] = old[key]
+            (out / key).write_text(texts[key], "utf-8")
     # 其他沒在 FILES 裡、但 templates/ 有的檔案也一起打包
     for p in sorted(out.iterdir()):
         if p.suffix in (".docx", ".odt") and p.stem + ".txt" not in texts:

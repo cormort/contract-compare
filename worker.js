@@ -34,7 +34,7 @@ const init = () => ready || (ready = (async () => {
 import json, sys, zipfile
 sys.path.insert(0, "")
 from functools import lru_cache
-from compare import best_template, parse, report
+from compare import best_template, from_source, parse, report
 from docx_text import docx_text
 with zipfile.ZipFile("templates.zip") as z:
     texts = {"templates/" + n: z.read(n).decode() for n in z.namelist()}
@@ -56,7 +56,7 @@ def call(path, q):
     if path == "/api/docs":
         out = {f: names(f) for f in ("templates", "contracts")}
     elif path == "/api/suggest":
-        n, s, exact, cos = best_template(get(q["doc"]), {n: get("templates/" + n) for n in names("templates")})
+        n, s, exact, cos = best_template(get(q["doc"]), {n: get("templates/" + n) for n in from_source(names("templates"), q.get("src"))})
         out = {"name": n, "score": s, "exact": exact, "cos": cos}
     elif path == "/api/compare":
         out = report(get(q["a"]), get(q["b"]))
