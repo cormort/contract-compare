@@ -96,7 +96,7 @@ if goods:
 with zipfile.ZipFile(ROOT / "templates.zip") as z:
     zipped = z.namelist()
     ministry = {n: z.read(n).decode() for n in zipped if n.count("_") > 1}
-assert {n.split("_")[0] for n in ministry} >= {"農業部", "衛福部健保署", "交通部公路總局"}, list(ministry)
+assert {n.split("_")[0] for n in ministry} >= {"農業部", "衛福部健保署", "交通部公路總局", "經濟部水利署"}, list(ministry)
 assert from_source(zipped, "農業部") == ["農業部_科技計畫補助契約_1150722.txt"] and from_source(zipped, None) == zipped
 assert set(from_source(zipped, "工程會")) == set(zipped) - set(ministry)
 min_tpls = {n: parse(t) for n, t in ministry.items()}

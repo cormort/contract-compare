@@ -65,6 +65,11 @@ MINISTRY = {
         "&n=5Lqk6YCa6YOo5YWs6Lev57i95bGA5bel56iL5o6h6LO85aWR57SE56%2BE5pysLmRvYw%3D%3D", ".doc", None),
 }
 
+# 官網拒絕自動下載，由人工下載後收錄：第一次把 Word 檔用這個名稱放進 templates/，之後沿用 templates.zip 的文字
+MANUAL = [
+    "經濟部水利署_工程採購_1150203",  # https://www.wra.gov.tw/wralaw/Law_Content.aspx?n=9333&s=10751&sms=9191
+]
+
 
 def ministry_text(url, ext, between):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -133,6 +138,10 @@ if __name__ == "__main__":
         key = name + ".txt"
         texts[key] = old[key] if key in old else ministry_text(*src)
         (out / key).write_text(texts[key], "utf-8")
+    for key in (name + ".txt" for name in MANUAL):
+        if key in old:
+            texts[key] = old[key]
+            (out / key).write_text(texts[key], "utf-8")
     # 其他沒在 FILES 裡、但 templates/ 有的檔案也一起打包
     for p in sorted(out.iterdir()):
         if p.suffix in (".docx", ".odt") and p.stem + ".txt" not in texts:
