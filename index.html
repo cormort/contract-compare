@@ -882,7 +882,7 @@ body.drag::after{
     <div class="brand-row">
       <div class="brand">
         <h1>政府採購契約檢視</h1>
-        <p id="sub">投標、簽約前找出和工程會範本的差異與風險；履約時查條文、判決，逐項檢核。</p>
+        <p id="sub">投標、簽約前找出和工程會或部會範本的差異與風險；履約時查條文、判決，逐項檢核。</p>
       </div>
       <a class="nav-link" href="judgments.html">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
@@ -891,13 +891,14 @@ body.drag::after{
     </div>
     <div class="pick">
       <label class="f">合約<select id="b"></select></label>
-      <label class="f">原始版（工程會範本）<select id="a"></select></label>
+      <label class="f">範本來源<select id="src"></select></label>
+      <label class="f">原始版（契約範本）<select id="a"></select></label>
       <button id="add" class="primary">加入合約…</button>
       <button id="del" class="danger" hidden>移除這份合約</button>
       <input type="file" id="file" accept=".docx,.doc,.odt,.pdf" multiple hidden>
     </div>
     <p id="hint" role="status"></p>
-    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由站內 vendor/ 提供的 Pyodide 執行（加入 PDF 時另行載入 pdf.js），預設不執行第三方 CDN 的程式碼。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>；本工具非官方，結果僅供參考。</p>
+    <p id="about" hidden>合約只在你的瀏覽器裡讀取和保存，不會上傳。本頁的比對程式由站內 vendor/ 提供的 Pyodide 執行（加入 PDF 時另行載入 pdf.js），預設不執行第三方 CDN 的程式碼。用共用電腦時，看完請按「移除這份合約」，檢核紀錄會一起刪除。範本來源：<a href="https://www.pcc.gov.tw/content/list?eid=4580" target="_blank" rel="noopener noreferrer">行政院公共工程委員會</a>、農業部、衛福部健保署、交通部公路總局；本工具非官方，結果僅供參考。</p>
   </div>
 </header>
 <div id="bar" hidden></div>
@@ -1050,12 +1051,15 @@ function saveRfi(map){
   if(Object.keys(map).length)lsSet(rfiKey(doc),JSON.stringify(map));
   else lsDel(rfiKey(doc));
 }
+// 範本檔名是「來源_類別_版次」，工程會的沒有來源
+const srcOf=n=>{const p=n.replace(/^[^/]+\//,'').split('_');return p.length>2?p[0]:'工程會'};
+const baseOrg=()=>base.startsWith('contracts/')?'原始版':srcOf(base)+'契約範本';
 function defaultRfiSuggest(r){
-  if(r.a&&r.b&&r.status=='修改')return `建請比照工程會契約範本原條文修正為：「${r.a}」`;
-  if(r.status=='刪除'&&r.a)return `建請恢復工程會契約範本原條文：「${r.a}」`;
-  if(r.status=='新增')return '本條為契約新增條文，建請說明增訂理由，並比照工程會契約範本刪除或明定合理上限。';
+  if(r.a&&r.b&&r.status=='修改')return `建請比照${baseOrg()}原條文修正為：「${r.a}」`;
+  if(r.status=='刪除'&&r.a)return `建請恢復${baseOrg()}原條文：「${r.a}」`;
+  if(r.status=='新增')return `本條為契約新增條文，建請說明增訂理由，並比照${baseOrg()}刪除或明定合理上限。`;
   if(r.unfilled&&r.unfilled.length)return `本條尚有未填寫或未勾選欄位（${r.unfilled.join('、')}），建請機關於招標前明確載明。`;
-  if(r.status=='填空'&&r.a)return '建請檢視本條填入條件是否過嚴，並參酌工程會範本預設值調整。';
+  if(r.status=='填空'&&r.a)return `建請檢視本條填入條件是否過嚴，並參酌${baseOrg()}預設值調整。`;
   return '建請機關澄清本條履約標準與責任範圍。';
 }
 function defaultRfiPrio(r){
@@ -1166,25 +1170,32 @@ function weakState(name){
   const z=el('div','file');
   z.append(el('h2',null,'找不到相近的範本'),
     el('p',null,`這份合約和最接近的「${name}」相似度太低，自動比對的結果可能沒有參考價值，已停止產生差異列。`),
-    el('p',null,'請確認契約類型是否是支援的範本（勞務、工程、統包、財物、節能績效、技術服務、資訊服務、資訊雲端），或在上方「原始版」手動選擇要對照的版本後再試。'));
+    el('p',null,'請確認契約類型是否是支援的範本（勞務、工程、統包、財物、節能績效、技術服務、資訊服務、資訊雲端），或在上方換一個「範本來源」、從「原始版」手動選擇要對照的版本後再試。'));
   return z;
 }
 let docs;
 async function refresh(pick){
   docs=await api('/api/docs');
-  const g=[['合約','contracts',docs.contracts],['工程會範本','templates',docs.templates]];
-  fill($('b'),g,pick);fill($('a'),[g[1],g[0]]);
-  const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
-  // 選定的原始版記在這個瀏覽器；檔案已不在就回到自動
-  $('a').value=lsGet('base')||'auto';if(!$('a').value)$('a').value='auto';
+  const srcs=[...new Set(['工程會',...docs.templates.map(srcOf).sort()])];
+  fill($('b'),[['合約','contracts',docs.contracts],...srcs.map(s=>[s+'範本','templates',docs.templates.filter(n=>srcOf(n)==s)])],pick);
+  $('src').replaceChildren(...srcs.map(s=>{const o=el('option',null,s);o.value=s;return o}));
+  // 選定的來源與原始版記在這個瀏覽器；已不在就回到工程會、自動
+  const src=lsGet('src');$('src').value=srcs.includes(src)?src:'工程會';
+  fillBase();
   if(!docs.contracts.length){hint('');seq++;rows=[];secs=[];risk=[];cases=[];agency=[];structure={};unfilled=[];keyTerms=[];extRefs=[];hiddenSecs=[];$('bar').hidden=$('del').hidden=true;$('out').replaceChildren(emptyState());return}
   await suggest();
+}
+function fillBase(){
+  const src=$('src').value;
+  fill($('a'),[[src+'範本','templates',docs.templates.filter(n=>srcOf(n)==src)],['合約','contracts',docs.contracts]]);
+  const auto=el('option',null,'自動：最接近的版本');auto.value='auto';$('a').prepend(auto);
+  $('a').value=lsGet('base')||'auto';if(!$('a').value)$('a').value='auto';
 }
 async function suggest(){
   const my=++seq,b=$('b').value;$('del').hidden=!b.startsWith('contracts/');
   if($('a').value!='auto'){base=$('a').value;baseWeak=false;return run('原始版已固定，換合約也不會變。')}
   hint('正在找最接近的範本版本…'+(WEB?'':'（第一次會先轉換所有範本，約需一分鐘）'));
-  try{const s=await api('/api/suggest?doc='+encodeURIComponent(b));if(my!=seq)return;
+  try{const s=await api('/api/suggest?doc='+encodeURIComponent(b)+'&src='+encodeURIComponent($('src').value));if(my!=seq)return;
     base='templates/'+s.name;const n=s.name.replace(/\.\w+$/,''),pct=x=>Math.floor(x*100);
     const info=s.exact==null?`（相似度 ${pct(s.score)}%）`:`（${pct(s.exact)}% 的段落完全相同；相似度 ${pct(s.cos)}%）`;
     // 與範本相似度太低時不要硬比；讓使用者改選原始版或確認採購類型
@@ -1375,7 +1386,7 @@ function drawAudit(){
   out.push(hNum);
   if(keyTerms.length){
     const t=el('table'),thead=el('thead'),tbody=el('tbody'),trH=el('tr');
-    trH.append(...['類別','條次','工程會範本','合約版','狀態','條文摘錄'].map(x=>{const h=el('th',null,x);h.scope='col';return h}));
+    trH.append(...['類別','條次',baseOrg(),'合約版','狀態','條文摘錄'].map(x=>{const h=el('th',null,x);h.scope='col';return h}));
     thead.append(trH);t.append(thead,tbody);
     for(const k of keyTerms){
       const tr=el('tr');
@@ -1485,7 +1496,7 @@ function downloadRfi(){
   hint(`已下載招標釋疑表（${list.length} 項）。${redactOn?REDACT_NOTE+'。':''}`);
 }
 function drawRfi(){
-  const out=[el('p','intro','挑選對廠商不利或需要澄清的條文，自動帶入工程會範本原文與判決依據，組裝成可依《政府採購法》第 41 條提出之招標釋疑或修約建議表。內容只存在本機瀏覽器。')];
+  const out=[el('p','intro','挑選對廠商不利或需要澄清的條文，自動帶入原始版（契約範本）原文與判決依據，組裝成可依《政府採購法》第 41 條提出之招標釋疑或修約建議表。內容只存在本機瀏覽器。')];
   const barRow=el('div','audit-bar');
   const addBy=(label,pred)=>{
     const b=el('button','btn-sm',label);
@@ -1531,7 +1542,7 @@ function drawRfi(){
 
     const qs=el('div','rfi-quotes');
     const q1=el('div','rfi-quote');q1.append(el('b',null,'合約原文'),r.b||'（本條於合約中被刪除）');
-    const q2=el('div','rfi-quote');q2.append(el('b',null,'工程會範本原文（爭取依據）'),r.a||'（範本無此條，屬合約新增）');
+    const q2=el('div','rfi-quote');q2.append(el('b',null,baseOrg()+'原文（爭取依據）'),r.a||'（範本無此條，屬合約新增）');
     qs.append(q1,q2);d.append(qs);
 
     const reasons=[];
@@ -1812,7 +1823,7 @@ function exportCsv(){
     t=[['優先度','條次','合約原文','範本原文','風險與判決依據','建議修正或釋疑內容','內部備註'],
       ...rfiEntries().map(({r,item})=>[item.prio,loc(r),r.b||'',r.a||'',[...(r._redlines||[]).map(x=>x.name),...(r.judge||[]).map(j=>j.join('：')),...(r.unfilled||[])].join('；'),item.suggest,item.note])];
   }else if(mode=='audit'){
-    t=[['盤點類別','項目','條次','工程會範本','合約版','說明'],
+    t=[['盤點類別','項目','條次',baseOrg(),'合約版','說明'],
       ...rows.filter(hasRedline).map(r=>['公司紅線',r._redlines.map(x=>`${x.name}（${x.action}）`).join('；'),loc(r),r.a,r.b,r._redlines.map(x=>x.detail).join('；')]),
       ...keyTerms.map(k=>['關鍵數字',k.cat,`${k.sec}${k.lb?' '+k.lb:''}`,k.a_vals.join('、'),k.blank?(k.b_vals.length?k.b_vals.join('、')+'（尚有空白）':'未填寫'):k.b_vals.join('、'),k.snippet]),
       ...unfilled.map(u=>['未填欄位',u.kinds.join('；'),`${u.sec}${u.lb?' '+u.lb:''}`,'',u.text,'請確認填寫或勾選']),
@@ -1838,7 +1849,7 @@ function buildBrief(ctx){
   const out=[
     '# 政府採購契約審閱摘要',
     '',
-    '以下依本契約與工程會範本的比對結果整理差異與風險重點，供承接廠商審約時檢視：',
+    `以下依本契約與${baseOrg()}的比對結果整理差異與風險重點，供承接廠商審約時檢視：`,
     '1. **高風險條款清單**（區分「必須提出釋疑／爭取修約」與「可接受但需納入報價成本」）',
     '2. **招標釋疑或修約建議**（整理具體理由與替代條文）',
     '3. **跨條文矛盾或客製條文潛藏責任**（特別檢視義務、驗收、付款、違約金、智財、終止與個資）',
@@ -1878,7 +1889,7 @@ function buildBrief(ctx){
   }
 
   if(KT.length){
-    out.push('', '## 關鍵數字與期限對照', '| 類別 | 條次 | 工程會範本 | 合約版 |', '|---|---|---|---|',
+    out.push('', '## 關鍵數字與期限對照', `| 類別 | 條次 | ${baseOrg()} | 合約版 |`, '|---|---|---|---|',
       ...KT.map(k=>`| ${k.cat} | ${k.sec}${k.lb?' '+k.lb:''} | ${k.a_vals.join('、')||'—'} | ${k.blank?(k.b_vals.length?k.b_vals.join('、')+'（尚有空白）':'未填寫'):(k.b_vals.join('、')||'—')} |`));
   }
   if(UF.length){
@@ -1971,7 +1982,7 @@ $('del').onclick=async()=>{const n=$('b').value.replace('contracts/','');if(!con
   try{await api('/api/remove?name='+encodeURIComponent(n),{method:'POST',headers:{'X-Upload':'1'}});lsDel(checkKey('contracts/'+n));lsDel(rfiKey('contracts/'+n));await refresh()}catch(e){hint(e.message)}};
 $('add').onclick=()=>$('file').click();
 $('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};
-$('b').onchange=suggest;$('a').onchange=()=>{lsSet('base',$('a').value);suggest()};
+$('b').onchange=suggest;$('src').onchange=()=>{lsSet('src',$('src').value);lsDel('base');fillBase();suggest()};$('a').onchange=()=>{lsSet('base',$('a').value);suggest()};
 addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag')});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');upload([...e.dataTransfer.files])});

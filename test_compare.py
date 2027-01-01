@@ -5,7 +5,7 @@ import json
 import re
 import zipfile
 
-from compare import CASE_ID_RE, ROOT, _amounts, best_template, checks, compare, fill_match, inline, judge, judge_fills, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, structure, to_text
+from compare import CASE_ID_RE, ROOT, _amounts, best_template, checks, compare, fill_match, from_source, inline, judge, judge_fills, load, load_agency, load_cases, load_disputes, norm, parse, party_map, report, sections, squash, structure, to_text
 from docx_text import chinese, docx_text, number
 from odt_text import odt_text
 
@@ -92,6 +92,20 @@ goods = next((ps for n, ps in all_tpls.items() if n.startswith("財物採購_114
 if goods:
     got_goods, *_ = best_template(parse("(112.11.24修正)\n") + goods, all_tpls)
     assert got_goods.startswith("財物採購_"), got_goods
+# 部會範本：依來源分開挑，填空後仍認得出自己，條文也要分得出條
+with zipfile.ZipFile(ROOT / "templates.zip") as z:
+    zipped = z.namelist()
+    ministry = {n: z.read(n).decode() for n in zipped if n.count("_") > 1}
+assert {n.split("_")[0] for n in ministry} >= {"農業部", "衛福部健保署", "交通部公路總局"}, list(ministry)
+assert from_source(zipped, "農業部") == ["農業部_科技計畫補助契約_1150722.txt"] and from_source(zipped, None) == zipped
+assert set(from_source(zipped, "工程會")) == set(zipped) - set(ministry)
+min_tpls = {n: parse(t) for n, t in ministry.items()}
+for n, t in ministry.items():
+    filled = parse(t.replace("XXX", "115").replace("＿＿", "20").replace("□", "■", 5))
+    assert best_template(filled, {**all_tpls, **min_tpls})[0] == n, n
+    heads = {p["sec"].split()[0] for p in min_tpls[n] if p["sec"].startswith("第")}
+    assert len(heads) >= 18, (n, heads)
+assert {f"第{x}條" for x in ("一", "二", "三", "十三", "二十三")} <= {p["sec"].split()[0] for p in min_tpls["農業部_科技計畫補助契約_1150722.txt"]}
 try:
     best_template(con, {})
     raise SystemExit("空範本清單沒有被擋下")
@@ -594,6 +608,12 @@ with zipfile.ZipFile(num_iso, "w") as z:
                '<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>'
                "</w:numbering>")
 assert docx_text(num_iso.getvalue()).split("\n") == ["1. A1", "1. B1", "2. A2", "2. B2"]
+# 第一項用指定起始值的清單、後面換成共用定義的清單（農業部契約的寫法）→ 接續編號
+num_cont = io.BytesIO()
+with zipfile.ZipFile(num_iso) as src, zipfile.ZipFile(num_cont, "w") as z:
+    z.writestr("word/document.xml", f"<w:document {NS}><w:body>" + P_num("A1", 2) + P_num("A2", 1) + P_num("A3", 1) + "</w:body></w:document>")
+    z.writestr("word/numbering.xml", src.read("word/numbering.xml"))
+assert docx_text(num_cont.getvalue()).split("\n") == ["1. A1", "2. A2", "3. A3"]
 
 # ── 借鏡 diffpdf-web：破折號正規化、Myers 差異演算法、對角線帶狀 DP ──
 # 各種 Unicode 破折號與不可見軟連字號不應造成假差異

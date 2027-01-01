@@ -92,6 +92,8 @@ def to_text(path):
     ext = path.suffix.lower()
     if ext == ".docx":
         return docx_text(path.read_bytes())
+    if ext == ".txt":  # 部會範本（fetch_templates.py 已轉好的文字）
+        return path.read_text("utf-8")
     if ext == ".pdf":
         return pdf_text(path)
     if ext == ".odt":
@@ -1640,6 +1642,11 @@ def load_agency(text):
                     "refs": [[m[1].strip(), m[2], m[3]] for m in refs],
                     "pat": None if terms == ["-"] else re.compile("|".join(map(_phrase, terms)))})
     return out
+
+
+def from_source(names, source):
+    """範本檔名是「來源_類別_版次」，工程會的沒有來源。沒指定來源就全部回傳。"""
+    return [n for n in names if not source or source == (n.split("_")[0] if n.count("_") > 1 else "工程會")]
 
 
 def best_template(con, templates):

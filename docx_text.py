@@ -156,6 +156,8 @@ class Numbering:
         count[i] = count.get(i, start(i) - 1) + 1
         for k in [k for k in count if k > i]:
             del count[k]
+        if overrides:  # 後面共用同一份編號定義的清單要接續計數，不是從頭數
+            self.count["abs", aid] = dict(count)
         fmt = val(lv[lvl], W + "numFmt", "decimal")
         if fmt == "bullet":
             return "• "

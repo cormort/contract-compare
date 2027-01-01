@@ -8,7 +8,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from compare import EXTS, ROOT, best_template, load, report
+from compare import EXTS, ROOT, best_template, from_source, load, report
 
 PORT = 8841
 MAX_UPLOAD = 50 * 1024 * 1024
@@ -17,7 +17,8 @@ MAX_UPLOAD = 50 * 1024 * 1024
 def docs(folder):
     d = ROOT / folder
     d.mkdir(exist_ok=True)
-    return sorted((p for p in d.iterdir() if p.suffix.lower() in EXTS and not p.name.startswith((".", "~"))),
+    exts = EXTS | {".txt"} if folder == "templates" else EXTS
+    return sorted((p for p in d.iterdir() if p.suffix.lower() in exts and not p.name.startswith((".", "~"))),
                   key=lambda p: p.name, reverse=True)
 
 
@@ -71,7 +72,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/suggest":  # 最像的工程會範本版本
             if "doc" not in q:
                 raise ValueError("缺少 doc 參數")
-            name, score, exact, cos = best_template(load(find(q["doc"])), {p.name: load(p) for p in docs("templates")})
+            names = from_source([p.name for p in docs("templates")], q.get("src"))
+            name, score, exact, cos = best_template(load(find(q["doc"])), {n: load(ROOT / "templates" / n) for n in names})
             self.reply(200, {"name": name, "score": score, "exact": exact, "cos": cos})
         elif path == "/api/compare":
             if "a" not in q or "b" not in q:

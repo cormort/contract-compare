@@ -7,6 +7,7 @@ import threading
 import zipfile
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 import app
 
@@ -43,6 +44,10 @@ with tempfile.TemporaryDirectory() as tmp:
             port = app.PORT
             code, docs = request(port, "GET", "/api/docs")
             assert code == 200 and docs["templates"] == ["測試範本.docx"] and docs["contracts"] == [], (code, docs)
+            (app.ROOT / "templates" / "農業部_測試_1150101.txt").write_text("第一條 付款\n廠商應於30日內付款。", "utf-8")
+            pick = lambda src: request(port, "GET", "/api/suggest?doc=" + quote("templates/測試範本.docx") + "&src=" + quote(src))
+            assert pick("農業部")[1]["name"] == "農業部_測試_1150101.txt" and pick("工程會")[1]["name"] == "測試範本.docx"
+            (app.ROOT / "templates" / "農業部_測試_1150101.txt").unlink()
             code, res = request(port, "GET", "/api/suggest?doc=" + "templates/" + "%E6%B8%AC%E8%A9%A6%E7%AF%84%E6%9C%AC.docx")
             assert code == 200 and {"name", "score", "exact", "cos"} <= res.keys(), (code, res)
             # 上傳與移除都要自訂標頭，避免跨站表單／GET 觸發
